@@ -55,7 +55,7 @@
   },
   "enabled_features": {
     "description": "参与演示的扩展点",
-    "hint": "逐项控制：hooks=14 个事件钩子写日志；message=消息规则监听；llm_tool=LLM 工具写日志；web_api=插件页后端接口；storage=KV 落盘；agent=类式 LLM 工具与工具循环；push=主动推送后台任务。未勾选的项直接跳过。",
+    "hint": "逐项控制：hooks=14 个事件钩子写日志；message=消息规则监听；llm_tool=LLM 工具写日志；web_api=插件页后端接口；storage=KV 落盘；agent=类式 LLM 工具、工具循环与编程式 agent；push=主动推送后台任务。未勾选的项直接跳过。",
     "type": "list",
     "options": ["hooks", "llm_tool", "web_api", "storage", "message", "agent", "push"],
     "labels": ["事件钩子", "LLM 工具", "Web API", "持久化", "消息组件", "子 agent", "主动推送"],
@@ -156,7 +156,7 @@
     "description": "高级设置",
     "type": "object",
     "collapsed": true,
-    "hint": "演示 collapsed：4.30 线（master）起这个分组默认收起；4.29.4 及以前会忽略该键、正常展开。",
+    "hint": "演示 collapsed：AstrBot 4.30.0+ 起这个分组默认收起；4.29.4 及以前会忽略该键、正常展开。",
     "items": {
       "max_lines": {
         "description": "输出最大行数",

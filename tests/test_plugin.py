@@ -79,6 +79,8 @@ class FakeConversationManager:
         self.cid: str | None = None
         self.rows: list[str] = []
         self.total = 0
+        self.plugin_events: list[tuple[str, dict, str]] = []
+        self.conversation = types.SimpleNamespace(title="演示对话", history="[]")
 
     async def get_curr_conversation_id(self, umo):
         return self.cid
@@ -87,6 +89,67 @@ class FakeConversationManager:
         self, umo, conversation_id, page=1, page_size=10
     ):
         return self.rows[:page_size], self.total
+
+    async def append_plugin_event(self, event_type, data, *, cid, event_id=None):
+        self.plugin_events.append((event_type, data, cid))
+        return "event-0001"
+
+    async def get_conversation(self, umo, cid):
+        return self.conversation
+
+
+class FakeDecisionService:
+    """记录 decision.yes_no 调用并返回固定结果。"""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+        self.answer = True
+
+    async def yes_no(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.answer
+
+
+class FakeServiceHandle:
+    """插件间服务的假句柄。"""
+
+    async def echo(self, text: str) -> str:
+        return f"[showcase] {text}"
+
+
+class FakeServiceRegistry:
+    """记录 provide/require 调用，不经过真实的 ContextVar 生命周期。"""
+
+    def __init__(self) -> None:
+        self.provided: list[tuple[type, object]] = []
+        self.required: list[tuple[str, str]] = []
+
+    def provide(self, *registrations):
+        self.provided.extend(registrations)
+
+    async def require(self, plugin_id: str, service_id: str, timeout: float = 5):
+        self.required.append((plugin_id, service_id))
+        if plugin_id != MODULE.PLUGIN_ID or service_id != MODULE.SERVICE_ID:
+            from astrbot.api.star import ServiceUnavailableError
+
+            raise ServiceUnavailableError(f"{plugin_id}:{service_id}")
+        return FakeServiceHandle()
+
+
+class FakeAgentService:
+    """记录 run_turn 调用并立即返回一个已完成的结果。"""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def run_turn(self, **kwargs):
+        self.calls.append(kwargs)
+        return types.SimpleNamespace(
+            result=self._result,
+        )
+
+    async def _result(self):
+        return types.SimpleNamespace(status=types.SimpleNamespace(value="completed"))
 
 
 class FakeContext:
@@ -100,7 +163,14 @@ class FakeContext:
         self.platforms: dict[str, object] = {}
         self.manager = types.SimpleNamespace(func_list=[])
         self.cron_manager = FakeCronManager()
-        self.conversation_manager = FakeConversationManager()
+        self.conversations = FakeConversationManager()
+        self.conversation_manager = self.conversations
+        self.service = FakeServiceRegistry()
+        self.agent = FakeAgentService()
+        self.reloads: list[str] = []
+        self.reload_result: tuple[bool, str | None] = (True, None)
+        self.locale = "zh-CN"
+        self.decision = FakeDecisionService()
 
     def get_platform(self, platform_type):
         """只按平台类型（meta().name）查找，和真实 Context 的字符串分支一致。"""
@@ -126,6 +196,41 @@ class FakeContext:
     async def send_message(self, umo, chain):
         self.outgoing.append(umo)
         return True
+
+    async def reload_star(self, name):
+        self.reloads.append(name)
+        return self.reload_result
+
+    async def get_locale(self, umo=None):
+        return self.locale
+
+
+class FakeStorage:
+    """模拟 ``context.storage``（AstrBot 4.30.5 之后的 master）。"""
+
+    def __init__(self) -> None:
+        self.data: dict[str, object] = {}
+
+    async def get(self, key, default=None):
+        return self.data.get(key, default)
+
+    async def set(self, key, value):
+        self.data[key] = value
+
+    async def keys(self):
+        return sorted(self.data)
+
+
+class FakeContextWithStorage(FakeContext):
+    """带 ``storage`` 属性的假 Context，用于测试能力探测分支。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._storage = FakeStorage()
+
+    @property
+    def storage(self):
+        return self._storage
 
 
 class FakeSp:
@@ -159,6 +264,7 @@ class FakeEvent:
         self.message_obj = types.SimpleNamespace(message_id=12345)
         self._result = types.SimpleNamespace(chain=[])
         self._interaction = None
+        self._ui_interaction = None
 
     def set_button_interaction(
         self, action_id: str, data=None, message_id: str = "m-1"
@@ -188,6 +294,20 @@ class FakeEvent:
 
     def get_button_interaction(self):
         return self._interaction
+
+    def set_ui_interaction(self, action_id: str, data=None, view_data=None):
+        self._ui_interaction = types.SimpleNamespace(
+            action_id=action_id,
+            data=data,
+            view=types.SimpleNamespace(data=view_data or {}),
+        )
+        return self
+
+    def get_ui_interaction(self):
+        return self._ui_interaction
+
+    def view_result(self, **kwargs):
+        return types.SimpleNamespace(**kwargs)
 
     def set_extra(self, key, value):
         self.extras[key] = value
@@ -221,7 +341,7 @@ class FakeEvent:
         self.streamed = [chunk async for chunk in generator]
 
 
-def build(features=None, **overrides):
+def build(features=None, context_cls=FakeContext, **overrides):
     """按给定特性开关实例化插件，并把 KV 换成内存实现。"""
     config = AstrBotConfig(
         config_path=str(Path(tempfile.mkdtemp()) / "cfg.json"), schema=SCHEMA
@@ -231,7 +351,7 @@ def build(features=None, **overrides):
     )
     for key, value in overrides.items():
         config[key] = value
-    context = FakeContext()
+    context = context_cls()
     plugin = MODULE.ShowcasePlugin(context=context, config=config)
     star_map[MODULE_NAME].star_cls = plugin
     star_map[MODULE_NAME].name = PLUGIN_ROOT.name
@@ -276,6 +396,9 @@ def test_web_api_路由已注册():
         f"/{PLUGIN_ROOT.name}/state",
         f"/{PLUGIN_ROOT.name}/commands",
         f"/{PLUGIN_ROOT.name}/kv",
+        f"/{PLUGIN_ROOT.name}/upload",
+        f"/{PLUGIN_ROOT.name}/download",
+        f"/{PLUGIN_ROOT.name}/stream",
     ]
 
 
@@ -312,6 +435,12 @@ def test_所有handler都在主模块注册():
         "showcase_cron_add",
         "showcase_pipeline",
         "showcase_history",
+        "showcase_version",
+        "showcase_service",
+        "showcase_reload",
+        "showcase_chat_view",
+        "showcase_chat_view_increment",
+        "showcase_agent_run",
     ):
         assert expected in names
     # 子模块里不允许出现被装饰的 handler（star_map 索引会找不到）
@@ -362,7 +491,8 @@ def test_配置摘要行数与截断():
 def test_i18n取词(locale):
     plugin, _ = build()
     assert plugin._t("metadata.display_name", locale, "缺") != "缺"
-    assert plugin._t("pages.showcase.title", locale, "缺") != "缺"
+    assert plugin._t("views.showcase.title", locale, "缺") != "缺"
+    assert plugin._t("views.showcase_counter.title", locale, "缺") != "缺"
 
 
 def test_i18n缺失时回退():
@@ -789,3 +919,243 @@ def test_通配按钮处理器只认本插件的样式前缀():
     assert collect(plugin.showcase_button_style(other)) == []
     # 没有交互数据时同样静默
     assert collect(plugin.showcase_button_style(FakeEvent())) == []
+
+
+# ---------------- AstrBot 4.30 新增扩展点 ----------------
+
+
+def test_initialize提供类型化插件服务():
+    plugin, context = build(["hooks"])
+    asyncio.run(plugin.initialize())
+    assert len(context.service.provided) == 1
+    contract, implementation = context.service.provided[0]
+    assert contract.__name__ == "ShowcaseEchoService"
+    assert asyncio.run(implementation.echo("你好")) == "[showcase] 你好"
+
+
+def test_service指令通过require调用服务():
+    plugin, context = build(["hooks"])
+    asyncio.run(plugin.initialize())
+    out = str(collect(plugin.showcase_service(FakeEvent(), "你好"))[0])
+    assert "[showcase] 你好" in out
+    assert context.service.required == [(MODULE.PLUGIN_ID, MODULE.SERVICE_ID)]
+
+
+def test_version指令读取当前版本():
+    plugin, _ = build(["hooks"])
+    out = str(collect(plugin.showcase_version(FakeEvent()))[0])
+    assert "AstrBot Core 版本：" in out
+    assert out.split("：", 1)[1].strip()
+    assert "context.storage = 不可用" in out
+    assert "context.agent = 可用" in out
+    assert "context.get_locale = 可用" in out
+
+
+def test_version指令在旧上下文显示不可用能力():
+    plugin, context = build(["hooks"])
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        del context.agent
+        del context.service
+        monkeypatch.delattr(FakeContext, "reload_star")
+        out = str(collect(plugin.showcase_version(FakeEvent()))[0])
+        assert "context.agent = 不可用" in out
+        assert "context.service = 不可用" in out
+        assert "context.reload_star = 不可用" in out
+    finally:
+        monkeypatch.undo()
+
+
+def test_storage指令在不支持的版本提示升级():
+    plugin, _ = build()
+    out = str(collect(plugin.showcase_storage(FakeEvent()))[0])
+    assert "需要 AstrBot" in out
+    assert "4.30.5 之后" in out
+
+
+def test_storage指令在支持的版本写入并读取():
+    plugin, context = build(context_cls=FakeContextWithStorage)
+    out = str(collect(plugin.showcase_storage(FakeEvent()))[0])
+    assert "showcase_storage_demo" in out
+    assert "当前插件 keys = ['showcase_storage_demo']" in out
+    assert context._storage.data["showcase_storage_demo"]["umo"] == "test:private:m1"
+
+
+def test_旧版本对不可用功能给出升级提示():
+    plugin, context = build()
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        del context.agent
+        out = str(collect(plugin.showcase_agent_run(FakeEvent(), "任务"))[0])
+        assert ">=4.30.0" in out
+
+        del context.service
+        out = str(collect(plugin.showcase_service(FakeEvent(), "文本"))[0])
+        assert ">=4.30.4" in out
+
+        monkeypatch.delattr(FakeContext, "reload_star")
+        out = str(collect(plugin.showcase_reload(FakeEvent(), "other"))[0])
+        assert ">=4.30.4" in out
+
+        monkeypatch.delattr(FakeEvent, "view_result")
+        out = str(collect(plugin.showcase_chat_view(FakeEvent()))[0])
+        assert ">=4.30.0" in out
+
+        del context.decision
+        out = str(collect(plugin.showcase_decision(FakeEvent(), "问题"))[0])
+        assert ">=4.29.4" in out
+
+        monkeypatch.delattr(FakeConversationManager, "append_plugin_event")
+        context.conversation_manager.cid = "cid-legacy"
+        out = str(collect(plugin.showcase_conversation(FakeEvent()))[0])
+        assert ">=4.30.0" in out
+    finally:
+        monkeypatch.undo()
+
+
+def test_history在旧上下文回退conversation_manager():
+    plugin, context = build(["hooks"])
+    context.conversation_manager.cid = "cid-legacy"
+    context.conversation_manager.rows = ["User: hi"]
+    context.conversation_manager.total = 1
+    del context.conversations
+    out = str(collect(plugin.showcase_history(FakeEvent()))[0])
+    assert "User: hi" in out
+
+
+def test_locale指令按系统语言返回():
+    plugin, context = build(["hooks"])
+    context.locale = "en-US"
+    out = str(collect(plugin.showcase_locale(FakeEvent()))[0])
+    assert "locale = en-US" in out
+    assert "plugin's English localization" in out
+
+    context.locale = "zh-CN"
+    out = str(collect(plugin.showcase_locale(FakeEvent()))[0])
+    assert "locale = zh-CN" in out
+    assert "简体中文文案" in out
+
+
+def test_i18n指令默认使用系统语言():
+    plugin, context = build(["hooks"])
+    context.locale = "en-US"
+    out = str(collect(plugin.showcase_i18n(FakeEvent()))[0])
+    assert "system_locale = en-US" in out
+    assert "locale = en-US" in out
+
+
+def test_locale在旧版本回退中文():
+    plugin, _ = build(["hooks"])
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        monkeypatch.delattr(FakeContext, "get_locale")
+        out = str(collect(plugin.showcase_locale(FakeEvent()))[0])
+        assert "locale = zh-CN" in out
+        assert "简体中文文案" in out
+        assert ">=4.30.0" in out
+    finally:
+        monkeypatch.undo()
+
+
+def test_agent_run提交编程式输入():
+    plugin, context = build()
+    out = str(collect(plugin.showcase_agent_run(FakeEvent(), "查询状态"))[0])
+    assert len(context.agent.calls) == 1
+    call = context.agent.calls[0]
+    assert call["umo"] == "test:private:m1"
+    assert call["input_message"][0].text == "查询状态"
+    assert call["metadata"] == {"showcase": {"command": "agent-run"}}
+    assert "status=completed" in out
+
+
+def test_reload指令调用reload_star():
+    plugin, context = build(["hooks"])
+    out = str(collect(plugin.showcase_reload(FakeEvent(), "other_plugin"))[0])
+    assert context.reloads == ["other_plugin"]
+    assert "已重载" in out
+
+    collect(plugin.showcase_reload(FakeEvent(), MODULE.PLUGIN_NAME))
+    assert context.reloads == ["other_plugin"]
+
+    context.reload_result = (False, "boom")
+    failed = str(collect(plugin.showcase_reload(FakeEvent(), "other_plugin"))[0])
+    assert "boom" in failed
+
+
+def test_decision指令调用判断模型():
+    plugin, context = build(["hooks"])
+    out = str(collect(plugin.showcase_decision(FakeEvent("问题"), "需要回复吗"))[0])
+    assert len(context.decision.calls) == 1
+    call = context.decision.calls[0]
+    assert call["question"] == "需要回复吗"
+    assert call["state"] == "问题"
+    assert "判断结果：是" in out
+
+    context.decision.answer = False
+    out = str(collect(plugin.showcase_decision(FakeEvent(), "另一个问题"))[0])
+    assert "判断结果：否" in out
+
+
+def test_conversation指令写入插件事件():
+    plugin, context = build(["hooks"])
+    conversations = context.conversation_manager
+    conversations.cid = "cid-12345678"
+    conversations.conversation = types.SimpleNamespace(
+        title="演示对话", history='[{"role": "user"}]'
+    )
+    out = str(collect(plugin.showcase_conversation(FakeEvent()))[0])
+    assert len(conversations.plugin_events) == 1
+    event_type, data, cid = conversations.plugin_events[0]
+    assert event_type == "showcase.demo"
+    assert data["umo"] == "test:private:m1"
+    assert cid == "cid-12345678"
+    assert "event_id=event-0001" in out
+    assert "演示对话" in out
+    assert "history 长度：18" in out
+
+
+def test_conversation指令无对话时提示():
+    plugin, _ = build(["hooks"])
+    out = str(collect(plugin.showcase_conversation(FakeEvent()))[0])
+    assert "还没有对话记录" in out
+
+
+def test_workbench指令创建视图():
+    plugin, _ = build(["hooks"])
+    created = collect(plugin.showcase_workbench(FakeEvent()))[0]
+    assert created.name == "showcase_workbench"
+    assert created.data["note"]
+    assert created.text
+
+
+def test_chat_view创建与回调():
+    plugin, _ = build()
+    created = collect(plugin.showcase_chat_view(FakeEvent()))[0]
+    assert created.name == MODULE.CHAT_VIEW_NAME
+    assert created.data == {"count": 0}
+    assert created.text
+
+    increment_event = FakeEvent().set_ui_interaction(
+        MODULE.CHAT_VIEW_ACTION_INCREMENT, {"amount": 2}, {"count": 3}
+    )
+    updated = collect(plugin.showcase_chat_view_increment(increment_event))[0]
+    assert updated.data == {"count": 5}
+
+    reset_event = FakeEvent().set_ui_interaction(
+        MODULE.CHAT_VIEW_ACTION_RESET, {}, {"count": 5}
+    )
+    assert collect(plugin.showcase_chat_view_reset(reset_event))[0].data == {"count": 0}
+    assert collect(plugin.showcase_chat_view_increment(FakeEvent())) == []
+
+
+def test_metadata声明版本分类与视图():
+    metadata = (PLUGIN_ROOT / "metadata.yaml").read_text(encoding="utf-8")
+    assert 'astrbot_version: ">=4.29.4"' in metadata
+    assert "category: utility" in metadata
+    assert "name: showcase_counter" in metadata
+    assert "target: chat_message" in metadata
+    assert "name: showcase_workbench" in metadata
+    assert "target: chat_workbench_with_launcher" in metadata
+    assert (PLUGIN_ROOT / "views" / "showcase" / "index.html").is_file()
+    assert (PLUGIN_ROOT / "views" / "showcase_counter" / "index.html").is_file()
+    assert (PLUGIN_ROOT / "views" / "showcase_workbench" / "index.html").is_file()

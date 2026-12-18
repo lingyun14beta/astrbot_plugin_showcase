@@ -1,13 +1,12 @@
 // 插件页前端：只通过 bridge 与插件后端通信。
-// 4.29 起 bridge 的首选名是 window.AstrBotPluginView；window.AstrBotPluginPage 是它的别名
-// （astrbot/dashboard/plugin_page_bridge.js:293），本页用旧名以兼容 4.27/4.28。
+// 4.29 起 bridge 的首选名是 window.AstrBotPluginView，页面目录为 views/<name>/。
 //
 // 页面运行在 Dashboard 的受限 iframe 里，拿不到 Dashboard 的 cookie / localStorage，
 // 因此所有请求都交给父页面以它自己的身份转发（见 README 的说明）。
-// 后端接口在 main.py 里用 context.register_web_api 注册，路由带插件名前缀；
+// 后端接口在 showcase/web_api.py 里用 context.register_web_api 注册，路由带插件名前缀；
 // 这里调用时只写插件内的相对路径，例如 "state" 对应 /{plugin}/state。
 
-const bridge = window.AstrBotPluginPage;
+const bridge = window.AstrBotPluginView;
 const PAGE = "showcase";
 
 const el = {
@@ -18,6 +17,7 @@ const el = {
   outputTitle: document.getElementById("output-title"),
   bridgeNote: document.getElementById("bridge-note"),
   output: document.getElementById("output"),
+  fileInput: document.getElementById("file-input"),
   labels: {
     plugin: document.getElementById("l-plugin"),
     display: document.getElementById("l-display"),
@@ -37,12 +37,15 @@ const el = {
     state: document.getElementById("btn-state"),
     commands: document.getElementById("btn-commands"),
     kv: document.getElementById("btn-kv"),
+    upload: document.getElementById("btn-upload"),
+    download: document.getElementById("btn-download"),
+    sse: document.getElementById("btn-sse"),
   },
 };
 
 /** 取一条文案：优先当前语言，bridge 会自动回退 zh-CN / en-US。 */
 function t(key, fallback) {
-  return bridge.t(`pages.${PAGE}.${key}`, fallback);
+  return bridge.t(`views.${PAGE}.${key}`, fallback);
 }
 
 /** 把任意对象打印到输出区。 */
@@ -86,6 +89,9 @@ function render(context) {
   el.buttons.state.textContent = t("load_state", "读取运行状态");
   el.buttons.commands.textContent = t("load_commands", "读取注册的指令");
   el.buttons.kv.textContent = t("write_kv", "写入一条 KV 记录");
+  el.buttons.upload.textContent = t("upload", "上传文件");
+  el.buttons.download.textContent = t("download", "下载示例文件");
+  el.buttons.sse.textContent = t("sse", "订阅 SSE 示例");
 
   el.values.plugin.textContent = context?.pluginName ?? "-";
   el.values.display.textContent = context?.displayName ?? "-";
@@ -130,6 +136,57 @@ el.buttons.kv.addEventListener("click", () =>
         value: `来自插件页 @ ${new Date().toLocaleString()}`,
       }),
     );
+  }),
+);
+
+el.buttons.upload.addEventListener("click", () =>
+  withBusy(el.buttons.upload, async () => {
+    el.output.dataset.touched = "1";
+    const file = el.fileInput.files?.[0];
+    if (!file) {
+      show(t("select_file", "请先选择要上传的文件。"));
+      return;
+    }
+    show(await bridge.upload("upload", file));
+  }),
+);
+
+el.buttons.download.addEventListener("click", () =>
+  withBusy(el.buttons.download, async () => {
+    el.output.dataset.touched = "1";
+    show(
+      await bridge.download(
+        "download",
+        {},
+        "astrbot_plugin_showcase-README.md",
+      ),
+    );
+  }),
+);
+
+let sseSubscription = null;
+el.buttons.sse.addEventListener("click", () =>
+  withBusy(el.buttons.sse, async () => {
+    el.output.dataset.touched = "1";
+    if (sseSubscription) {
+      await bridge.unsubscribeSSE(sseSubscription);
+      sseSubscription = null;
+      show("已取消 SSE 订阅");
+      return;
+    }
+    sseSubscription = await bridge.subscribeSSE("stream", {
+      onOpen: () => show("SSE 已连接"),
+      onMessage: (event) => show(event.parsed ?? event.raw),
+      onClose: () => {
+        sseSubscription = null;
+        show("SSE 流已结束");
+      },
+      onError: () => {
+        sseSubscription = null;
+        show("SSE 连接出错");
+      },
+    });
+    show(`已订阅 SSE：${sseSubscription}`);
   }),
 );
 

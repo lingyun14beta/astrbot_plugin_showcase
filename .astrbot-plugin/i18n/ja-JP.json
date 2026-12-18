@@ -39,7 +39,7 @@
     },
     "enabled_features": {
       "description": "デモ対象の拡張ポイント",
-      "hint": "項目ごとのスイッチ：hooks＝14 個のイベントフックがログ出力、message＝ルール監視、llm_tool＝LLM ツールのログ、web_api＝プラグインページのバックエンド、storage＝KV の保存、agent＝クラス型 LLM ツールとツールループ、push＝主动推送のバックグラウンドタスク。未チェックの項目はスキップします。",
+      "hint": "項目ごとのスイッチ：hooks＝14 個のイベントフックがログ出力、message＝ルール監視、llm_tool＝LLM ツールのログ、web_api＝プラグインページのバックエンド、storage＝KV の保存、agent＝クラス型 LLM ツール、ツールループ、プログラム実行の agent、push＝主动推送のバックグラウンドタスク。未チェックの項目はスキップします。",
       "labels": [
         "イベントフック",
         "LLM ツール",
@@ -99,7 +99,7 @@
         "description": "内部デバッグダンプ",
         "hint": "invisible のデモ：WebUI には表示されませんが設定ファイルには残ります。オンにすると /showcase config の出力が 1 行増えます。"
       },
-      "hint": "collapsed のデモです。4.30 系（master）ではこのグループが既定で折りたたまれます。4.29.4 以前はこのキーを無視して展開します。"
+      "hint": "collapsed のデモです。AstrBot 4.30.0 以降ではこのグループが既定で折りたたまれます。4.29.4 以前はこのキーを無視して展開します。"
     },
     "rules": {
       "description": "メッセージルール",
@@ -167,12 +167,19 @@
       "hint": "_special: sender_id のデモです。4.29.4 以降は設定画面でユーザーを選択でき、ユーザー ID のリストを保存します。本プラグインは表示するだけです。WebUI 4.29.4 以降が必要で、それ以前は通常のリスト編集になります。"
     }
   },
-  "pages": {
+  "chat": {
+    "locale_demo": {
+      "heading": "システム言語のデモ",
+      "response": "このセッションのシステム言語は {locale} です。この返信はプラグインの日本語ローカライズから取得しています。",
+      "manual_hint": "引数なしで /showcase i18n を実行すると現在のセッション言語を使用します。zh-CN、en-US、ja-JP を指定して手動で確認することもできます。"
+    }
+  },
+  "views": {
     "showcase": {
       "title": "機能ショーケース",
       "description": "プラグインページのデモ：iframe 分離、bridge 通信、i18n、テーマ追従。",
       "heading": "AstrBot プラグインの機能",
-      "subtitle": "このページはプラグインディレクトリ内の静的ファイルだけで描画され、window.AstrBotPluginPage 経由でバックエンドと通信します。",
+      "subtitle": "このページはプラグインディレクトリ内の静的ファイルだけで描画され、window.AstrBotPluginView 経由でバックエンドと通信します。",
       "context_section": "実行コンテキスト",
       "plugin_name": "プラグイン名",
       "display_name": "表示名",
@@ -186,10 +193,37 @@
       "load_commands": "登録済みコマンドを取得 (apiGet)",
       "write_kv": "KV を 1 件書き込む (apiPost)",
       "ping": "バックエンドに Ping (apiGet)",
+      "upload": "ファイルをアップロード (bridge.upload)",
+      "download": "サンプルファイルをダウンロード (bridge.download)",
+      "sse": "SSE を購読 (subscribeSSE)",
+      "select_file": "アップロードするファイルを先に選択してください。",
       "loading": "リクエスト中…",
       "empty": "上のボタンから bridge 呼び出しを実行してください。",
       "output": "レスポンス",
-      "bridge_note": "bridge には upload / download / subscribeSSE もあります。詳細は README を参照してください。"
+      "bridge_note": "bridge の upload / download / subscribeSSE もこのページのデモ用エンドポイントに接続されています。"
+    },
+    "showcase_counter": {
+      "title": "インタラクティブカード",
+      "description": "ChatUI のメッセージビューと @filter.ui_action コールバックのデモです。",
+      "label": "現在のカウント",
+      "increment": "1 増やす",
+      "reset": "リセット",
+      "unavailable": "現在のホストはビュー操作に対応していません。",
+      "failed": "操作に失敗しました。もう一度お試しください。"
+    },
+    "showcase_workbench": {
+      "title": "Showcase ワークベンチ",
+      "description": "ChatUI ワークベンチの常駐ページ、bridge.chat.fill / send、sessionId のデモです。",
+      "heading": "Showcase ワークベンチ",
+      "session_label": "現在のセッション",
+      "no_session": "セッションが開かれていません",
+      "fill_button": "チャット欄に反映",
+      "send_button": "テストメッセージを送信",
+      "fill_text": "Showcase ワークベンチのテスト：この入力は無視してください。",
+      "send_text": "Showcase ワークベンチのテストに成功しました、と返信してください。",
+      "note": "bridge.chat.fill / send を使うには、ワークベンチの「＋」からこのページを開いてください。",
+      "view_mode_note": "メッセージまたはコマンドから開いたページです。データ表示のみで、チャット操作は「＋」から開いた場合に利用できます。",
+      "failed": "操作に失敗しました。もう一度お試しください。"
     }
   }
 }

@@ -9,9 +9,14 @@
   5. 事件钩子           —— on_llm_request、on_agent_done、after_message_sent 等全部钩子
   6. LLM 工具           —— @filter.llm_tool 函数工具与 context.llm_generate
   7. 消息组件           —— At / Plain 等消息链构造
-  8. WebUI Page         —— pages/showcase/ + register_web_api 提供的后端接口
-  9. i18n               —— .astrbot-plugin/i18n 的配置项、插件信息与页面文案
- 10. 持久化             —— KV 存储与插件数据目录
+  8. 插件视图（View）    —— views/showcase/ + register_web_api 提供的后端接口
+  9. ChatUI 交互卡片/工作台 —— views/showcase_counter/、views/showcase_workbench/ + event.view_result
+ 10. i18n               —— .astrbot-plugin/i18n 的配置项、插件信息与页面文案
+ 11. 持久化             —— KV 存储与插件数据目录
+ 12. 插件间服务         —— service_protocol.py + context.service（4.30.4+）
+ 13. 编程式 Agent       —— context.agent.run_turn（4.30.0+）
+ 14. 判断模型           —— context.decision.yes_no（4.29.4+）
+ 15. 对话事件记录       —— context.conversations.append_plugin_event（4.30.0+）
 
 调试约定：事件钩子只在配置项 `enabled_features` 勾选 "hooks" 时才写日志，方便逐个观察。
 """
@@ -34,6 +39,12 @@ from astrbot.core.star.filter.command import GreedyStr
 from astrbot.core.star.star import star_map
 
 from . import platform_demo
+from .showcase.compat import (
+    get_core_version,
+    get_session_locale,
+    supports_storage_handle,
+    upgrade_hint,
+)
 from .showcase.cron import CronDemo
 from .showcase.hooks import ShowcaseHooks
 from .showcase.push import PushService
@@ -43,6 +54,7 @@ from .showcase.web_api import ShowcaseWebAPI
 from .showcase.wizard import ShowcaseWizard
 
 PLUGIN_NAME = "astrbot_plugin_showcase"
+PLUGIN_ID = "lingyun14beta/astrbot_plugin_showcase"
 LOG = "[showcase]"
 I18N_DIR = Path(__file__).resolve().parent / ".astrbot-plugin" / "i18n"
 
@@ -51,6 +63,26 @@ BUTTON_ACTION_CONFIRM = "showcase:confirm"
 BUTTON_ACTION_DOCS = "showcase:docs"
 BUTTON_ACTION_STYLE_PREFIX = "showcase:style:"
 BUTTON_TIMEOUT_SECONDS = 120.0
+
+# ChatUI 交互卡片（AstrBot >= 4.30.0）：视图名与 action 均在 metadata.yaml 的 views 中声明。
+CHAT_VIEW_NAME = "showcase_counter"
+CHAT_VIEW_ACTION_INCREMENT = "showcase:view:increment"
+CHAT_VIEW_ACTION_RESET = "showcase:view:reset"
+
+# 插件间服务（AstrBot >= 4.30.4）：契约定义在 service_protocol.py。
+SERVICE_ID = "showcase-echo"
+
+
+def _ui_action(action_id: str):
+    """为 ChatUI 交互回调提供跨版本装饰器。
+
+    ``filter.ui_action`` 自 AstrBot 4.30.0 起提供。旧版本上返回空装饰器，
+    使插件模块仍可正常导入；运行命令时会给出升级提示。
+    """
+    decorator = getattr(filter, "ui_action", None)
+    if decorator is None:
+        return lambda func: func
+    return decorator(action_id)
 
 
 class PluginEnabledFilter(filter.CustomFilter):
@@ -165,6 +197,15 @@ class ShowcasePlugin(Star):
     async def initialize(self) -> None:
         """插件实例化之后、on_plugin_loaded 钩子之前被调用。"""
         logger.info(f"{LOG} initialize(): 数据目录 {self.data_dir}")
+        # 类型化插件服务（4.30.4+）：在 initialize() 阶段登记契约与实现，返回后才会对外发布。
+        # 旧版本没有 context.service，跳过此步骤，/showcase service 会给出升级提示。
+        if hasattr(self.context, "service"):
+            from .service_protocol import ShowcaseEchoService
+            from .showcase.services import ShowcaseEchoServiceImpl
+
+            self.context.service.provide(
+                (ShowcaseEchoService, ShowcaseEchoServiceImpl())
+            )
         # 主动推送是后台任务：在这里启动，terminate() 里必须取消。
         if self.enabled and "push" in self.features:
             if self.push.start():
@@ -207,11 +248,12 @@ class ShowcasePlugin(Star):
     def _t(self, key: str, locale: str = "zh-CN", default: str = "") -> str:
         """按点分路径读取插件自己的 i18n 文案。
 
-        AstrBot 目前只把 `.astrbot-plugin/i18n` 交给 WebUI 使用，没有提供聊天侧取词
-        API，因此插件要本地化聊天文本需要自行读取（见 docs 的 plugin-i18n 指南）。
+        AstrBot 4.30.0 起通过 ``context.get_locale()`` 提供当前会话的系统语言，
+        但聊天侧文案的翻译资源仍由插件自行维护，因此这里直接读取
+        ``.astrbot-plugin/i18n``（见 docs 的 plugin-i18n 指南）。
 
         Args:
-            key: 点分路径，如 "pages.showcase.title"。
+            key: 点分路径，如 "views.showcase.title"。
             locale: 语言代码，取值为 i18n 目录下的文件名。
             default: 找不到时的回退文案。
 
@@ -242,11 +284,48 @@ class ShowcasePlugin(Star):
         """
         return match_reply(self.rules, text)
 
+    def _capability_lines(self, event: AstrMessageEvent) -> list[str]:
+        """列出当前运行环境可用的 4.30.x 能力，供 /showcase version 显示。
+
+        Args:
+            event: 当前消息事件，用于探测 event.view_result。
+
+        Returns:
+            每行一个 ``能力 = 可用/不可用`` 的文本列表。
+        """
+        checks = (
+            ("context.agent", hasattr(self.context, "agent")),
+            ("context.service", hasattr(self.context, "service")),
+            (
+                "context.storage",
+                supports_storage_handle(self.context),
+            ),
+            ("context.reload_star", hasattr(self.context, "reload_star")),
+            ("context.conversations", hasattr(self.context, "conversations")),
+            (
+                "conversations.append_plugin_event",
+                hasattr(
+                    getattr(self.context, "conversations", None),
+                    "append_plugin_event",
+                ),
+            ),
+            ("context.decision", hasattr(self.context, "decision")),
+            ("context.get_locale", hasattr(self.context, "get_locale")),
+            ("event.view_result", hasattr(event, "view_result")),
+            ("filter.ui_action", hasattr(filter, "ui_action")),
+        )
+        lines = [f"  {name} = {'可用' if ok else '不可用'}" for name, ok in checks]
+        manager = getattr(self.context, "_star_manager", None)
+        schema_name = getattr(manager, "conf_schema_fname", None)
+        if isinstance(schema_name, str):
+            lines.append(f"  配置 Schema 文件名偏好 = {schema_name}（内部字段）")
+        return lines
+
     def _fake_platform(self) -> platform_demo.ShowcaseFakePlatform | None:
         """取回插件注册的假平台实例。
 
         ``context.get_platform`` 按 ``meta().name`` 查找**已实例化**的平台
-        （只传字符串时，见 astrbot/core/star/context.py:778-782）；实例只有在 WebUI 里
+        （只传字符串时，见 astrbot/core/star/context.py:882）；实例只有在 WebUI 里
         建好这条平台配置并启用后才会存在，所以这里必须容忍 None。
 
         Returns:
@@ -302,7 +381,7 @@ class ShowcasePlugin(Star):
             f"demo_umo = {self.config.get('demo_umo') or '（未选）'}（_special: umo）",
             f"demo_sender = {self.config.get('demo_sender') or []}（_special: sender_id）",
             f"advanced.max_lines = {self.max_lines}",
-            f"advanced.collapsed = {advanced.get('collapsed')}（4.30 线才生效）",
+            f"advanced.collapsed = {advanced.get('collapsed')}（AstrBot 4.30.0+ 生效）",
             f"advanced.strict_mode = {self.strict_mode}",
             f"advanced.rule_limit = {advanced.get('rule_limit')}（condition 字段，不参与逻辑）",
             f"advanced.debug_dump = {advanced.get('debug_dump')}（invisible 字段）",
@@ -315,6 +394,157 @@ class ShowcasePlugin(Star):
         if len(lines) > len(shown):
             shown.append(f"……已截断，共 {len(lines)} 行（max_lines={self.max_lines}）")
         yield event.plain_result("\n".join(shown))
+
+    @showcase_group.command("version")
+    async def showcase_version(self, event: AstrMessageEvent) -> None:
+        """报告当前版本与能力探测结果，便于判断可用扩展点。"""
+        lines = [
+            f"AstrBot Core 版本：{get_core_version()}",
+            "能力探测：",
+            *self._capability_lines(event),
+        ]
+        yield event.plain_result("\n".join(lines))
+
+    @showcase_group.command("service")
+    async def showcase_service(self, event: AstrMessageEvent, text: GreedyStr) -> None:
+        """通过本插件提供的服务回显文本，演示 context.service.require（4.30.4+）。
+
+        Args:
+            text: 交给服务回显的文本。
+        """
+        if not hasattr(self.context, "service"):
+            yield event.plain_result(
+                upgrade_hint("插件间服务（/showcase service）", ">=4.30.4")
+            )
+            return
+        content = str(text).strip()
+        if not content:
+            yield event.plain_result("用法：/showcase service <文本>")
+            return
+        try:
+            from astrbot.api.star import ServiceUnavailableError
+
+            service = await self.context.service.require(
+                plugin_id=PLUGIN_ID, service_id=SERVICE_ID
+            )
+            echoed = await service.echo(content)
+        except ServiceUnavailableError as exc:
+            yield event.plain_result(f"插件服务不可用：{exc}")
+            return
+        except Exception as exc:  # 服务实现抛出的业务异常
+            logger.error(f"{LOG} 插件服务调用失败: {exc}")
+            yield event.plain_result(f"插件服务调用失败：{exc}")
+            return
+        yield event.plain_result(f"服务 {PLUGIN_ID}:{SERVICE_ID} 返回：{echoed}")
+
+    @showcase_group.command("conversation")
+    async def showcase_conversation(self, event: AstrMessageEvent) -> None:
+        """向当前对话追加插件事件并读取对话对象（4.30.0+ 事件日志接口）。"""
+        conversations = getattr(self.context, "conversations", None)
+        if conversations is None:
+            conversations = self.context.conversation_manager
+        if not hasattr(conversations, "append_plugin_event"):
+            yield event.plain_result(
+                upgrade_hint("对话事件记录（/showcase conversation）", ">=4.30.0")
+            )
+            return
+        umo = event.unified_msg_origin
+        cid = await conversations.get_curr_conversation_id(umo)
+        if not cid:
+            yield event.plain_result(
+                "当前会话还没有对话记录，先发送一条普通消息创建对话后再试。"
+            )
+            return
+        try:
+            event_id = await conversations.append_plugin_event(
+                "showcase.demo",
+                {"umo": umo, "at": time.strftime("%H:%M:%S")},
+                cid=cid,
+            )
+            conversation = await conversations.get_conversation(umo, cid)
+        except Exception as exc:
+            logger.error(f"{LOG} 对话事件写入失败: {exc}")
+            yield event.plain_result(f"对话事件写入失败：{exc}")
+            return
+        title = getattr(conversation, "title", "") or "（无标题）"
+        history = getattr(conversation, "history", "") or ""
+        yield event.plain_result(
+            f"已写入插件事件：event_id={event_id}\n"
+            f"会话 {str(cid)[:8]}…，标题：{title}，history 长度：{len(history)}"
+        )
+
+    @showcase_group.command("decision")
+    async def showcase_decision(
+        self, event: AstrMessageEvent, question: GreedyStr
+    ) -> None:
+        """向判断提供商提问，演示 context.decision.yes_no（AstrBot >= 4.29.4）。
+
+        Args:
+            question: 需要判断模型回答的是/否问题。
+        """
+        if not hasattr(self.context, "decision"):
+            yield event.plain_result(
+                upgrade_hint("判断模型（/showcase decision）", ">=4.29.4")
+            )
+            return
+        text = str(question).strip()
+        if not text:
+            yield event.plain_result("用法：/showcase decision <是/否判断问题>")
+            return
+        try:
+            from astrbot.api.provider import DecisionError
+        except ImportError:  # pragma: no cover - 4.29.4+ 已提供
+            DecisionError = RuntimeError  # type: ignore[assignment,misc]
+        try:
+            answer = await self.context.decision.yes_no(
+                question=text,
+                state=event.get_message_str(),
+                threshold=0.5,
+            )
+        except DecisionError as exc:
+            yield event.plain_result(
+                f"判断模型调用失败：{exc}\n"
+                "请先在 WebUI「模型提供商 → 判断」中配置判断提供商。"
+            )
+            return
+        except Exception as exc:
+            logger.error(f"{LOG} decision.yes_no 失败: {exc}")
+            yield event.plain_result(
+                f"判断模型调用失败：{exc}\n"
+                "请先在 WebUI「模型提供商 → 判断」中配置判断提供商。"
+            )
+            return
+        yield event.plain_result(
+            f"判断问题：{text}\n判断结果：{'是' if answer else '否'}（threshold=0.5）"
+        )
+
+    @showcase_group.command("reload")
+    @filter.permission_type(filter.PermissionType.ADMIN)
+    async def showcase_reload(self, event: AstrMessageEvent, name: str = "") -> None:
+        """重载指定插件，演示 context.reload_star（仅管理员，4.30.4+）。
+
+        Args:
+            name: 要重载的插件 metadata 名称；不能是当前正在执行的插件。
+        """
+        target = name.strip()
+        if not target:
+            yield event.plain_result("用法：/showcase reload <插件名>")
+            return
+        if target == PLUGIN_NAME:
+            yield event.plain_result(
+                "为避免中断当前正在执行的指令，本示例不允许重载自身；请指定其他插件名。"
+            )
+            return
+        if not hasattr(self.context, "reload_star"):
+            yield event.plain_result(
+                upgrade_hint("插件热重载（/showcase reload）", ">=4.30.4")
+            )
+            return
+        ok, error = await self.context.reload_star(target)
+        if ok:
+            yield event.plain_result(f"已重载插件 {target}。")
+        else:
+            yield event.plain_result(f"重载 {target} 失败：{error or '未知错误'}")
 
     @showcase_group.command("rules")
     async def showcase_rules(self, event: AstrMessageEvent) -> None:
@@ -501,25 +731,115 @@ class ShowcasePlugin(Star):
         stored = await self.get_kv_data("last_state_call", None)
         yield event.plain_result(f"KV last_state_call = {stored}\n钩子计数：{counters}")
 
+    @showcase_group.command("storage")
+    async def showcase_storage(self, event: AstrMessageEvent) -> None:
+        """使用 context.storage 读写插件级 KV（需要包含 4.30.5 之后提交的版本）。"""
+        if not supports_storage_handle(self.context):
+            yield event.plain_result(
+                upgrade_hint(
+                    "插件级 KV 存储（/showcase storage）",
+                    "包含 4.30.5 之后提交的版本（如 master 或下一正式版本）",
+                )
+            )
+            return
+        if "storage" not in self.features:
+            yield event.plain_result("enabled_features 未勾选 storage。")
+            return
+        try:
+            storage = self.context.storage
+            await storage.set(
+                "showcase_storage_demo",
+                {"umo": event.unified_msg_origin, "at": time.strftime("%H:%M:%S")},
+            )
+            value = await storage.get("showcase_storage_demo")
+            keys = await storage.keys()
+        except Exception as exc:
+            logger.error(f"{LOG} context.storage 调用失败: {exc}")
+            yield event.plain_result(f"context.storage 调用失败：{exc}")
+            return
+        yield event.plain_result(
+            f"context.storage[showcase_storage_demo] = {value}\n当前插件 keys = {keys}"
+        )
+
+    @showcase_group.command("chat-view")
+    async def showcase_chat_view(self, event: AstrMessageEvent) -> None:
+        """创建 ChatUI 交互卡片，演示 event.view_result（AstrBot >= 4.30.0）。"""
+        if not hasattr(event, "view_result"):
+            yield event.plain_result(
+                upgrade_hint("ChatUI 交互卡片（/showcase chat-view）", ">=4.30.0")
+            )
+            return
+        yield event.view_result(
+            name=CHAT_VIEW_NAME,
+            data={"count": 0},
+            text="交互卡片已创建，当前计数为 0。",
+            title="AstrBot Showcase 计数器",
+        )
+
+    @showcase_group.command("workbench")
+    async def showcase_workbench(self, event: AstrMessageEvent) -> None:
+        """在 ChatUI 工作台打开常驻页面（演示 chat_workbench_with_launcher，4.30.0+）。"""
+        if not hasattr(event, "view_result"):
+            yield event.plain_result(
+                upgrade_hint("ChatUI 工作台视图（/showcase workbench）", ">=4.30.0")
+            )
+            return
+        yield event.view_result(
+            name="showcase_workbench",
+            title="Showcase 工作台",
+            data={
+                "note": "该视图由命令打开；从工作台「＋」打开时可使用 bridge.chat.fill / send。"
+            },
+            text="已在 ChatUI 工作台打开 Showcase 页面。",
+        )
+
     @showcase_group.command("i18n")
-    async def showcase_i18n(
-        self, event: AstrMessageEvent, locale: str = "zh-CN"
-    ) -> None:
+    async def showcase_i18n(self, event: AstrMessageEvent, locale: str = "") -> None:
         """读取 i18n 文案，演示插件侧国际化。
 
         Args:
-            locale: 语言代码，默认 zh-CN。
+            locale: 语言代码；留空时使用当前会话的系统语言（4.30.0+）。
         """
+        system_locale = await get_session_locale(self.context, event.unified_msg_origin)
+        active_locale = locale.strip() or system_locale
         available = ", ".join(sorted(p.stem for p in I18N_DIR.glob("*.json"))) or "无"
         yield event.plain_result(
-            f"locale = {locale}\n可用语言 = {available}\n"
+            f"system_locale = {system_locale}\n"
+            f"locale = {active_locale}\n可用语言 = {available}\n"
             f"metadata.display_name = "
-            f"{self._t('metadata.display_name', locale, '（缺失）')}\n"
+            f"{self._t('metadata.display_name', active_locale, '（缺失）')}\n"
             f"config.greeting.description = "
-            f"{self._t('config.greeting.description', locale, '（缺失）')}\n"
-            f"pages.showcase.title = "
-            f"{self._t('pages.showcase.title', locale, '（缺失）')}"
+            f"{self._t('config.greeting.description', active_locale, '（缺失）')}\n"
+            f"views.showcase.title = "
+            f"{self._t('views.showcase.title', active_locale, '（缺失）')}"
         )
+
+    @showcase_group.command("locale")
+    async def showcase_locale(self, event: AstrMessageEvent) -> None:
+        """按当前会话的系统语言返回文案，演示 context.get_locale（AstrBot >= 4.30.0）。"""
+        locale = await get_session_locale(self.context, event.unified_msg_origin)
+        heading = self._t("chat.locale_demo.heading", locale, "locale")
+        template = self._t(
+            "chat.locale_demo.response",
+            locale,
+            "当前会话语言：{locale}",
+        )
+        try:
+            response = template.format(locale=locale)
+        except (KeyError, ValueError):
+            response = template
+        hint = self._t("chat.locale_demo.manual_hint", locale, "")
+        lines = [heading, f"locale = {locale}", response]
+        if hint:
+            lines.append(hint)
+        if not hasattr(self.context, "get_locale"):
+            lines.append(
+                upgrade_hint(
+                    "会话系统语言（/showcase locale）",
+                    ">=4.30.0",
+                )
+            )
+        yield event.plain_result("\n".join(lines))
 
     # ------------------------------------------------------------------
     # 小交互 API：表情回应 / 输入状态 / 拦截 LLM
@@ -675,6 +995,47 @@ class ShowcasePlugin(Star):
             return
         yield event.plain_result(resp.completion_text or "（模型没有返回文本）")
 
+    @showcase_group.command("agent-run")
+    async def showcase_agent_run(
+        self, event: AstrMessageEvent, prompt: GreedyStr
+    ) -> None:
+        """向当前会话的 Agent 提交编程式输入，演示 context.agent.run_turn（4.30.0+）。
+
+        Args:
+            prompt: 提交给当前会话 Agent 的任务描述。
+        """
+        if "agent" not in self.features:
+            yield event.plain_result("enabled_features 未勾选 agent。")
+            return
+        if not hasattr(self.context, "agent"):
+            yield event.plain_result(
+                upgrade_hint("编程式 Agent（/showcase agent-run）", ">=4.30.0")
+            )
+            return
+        task = str(prompt).strip()
+        if not task:
+            yield event.plain_result("用法：/showcase agent-run <任务>")
+            return
+        try:
+            from astrbot.api.agents import PlainInput
+
+            run = await self.context.agent.run_turn(
+                umo=event.unified_msg_origin,
+                input_message=[PlainInput(text=task)],
+                source_event=event,
+                metadata={"showcase": {"command": "agent-run"}},
+            )
+            result = await run.result()
+        except Exception as exc:
+            logger.error(f"{LOG} agent.run_turn 失败: {exc}")
+            yield event.plain_result(f"编程式 agent 调用失败：{exc}")
+            return
+        status = getattr(result.status, "value", str(result.status))
+        yield event.plain_result(
+            f"context.agent.run_turn 执行结束：status={status}。"
+            "模型回复已按默认策略发送到当前会话。"
+        )
+
     # ------------------------------------------------------------------
     # 主动推送：后台任务 + context.send_message
     # ------------------------------------------------------------------
@@ -744,16 +1105,17 @@ class ShowcasePlugin(Star):
             count: 最多显示几条，默认 5。
         """
         umo = event.unified_msg_origin
-        conversation_id = (
-            await self.context.conversation_manager.get_curr_conversation_id(umo)
-        )
+        conversations = getattr(self.context, "conversations", None)
+        if conversations is None:
+            conversations = self.context.conversation_manager
+        conversation_id = await conversations.get_curr_conversation_id(umo)
         if not conversation_id:
             yield event.plain_result("当前会话还没有对话记录（先聊两句再来）。")
             return
         (
             rows,
             total,
-        ) = await self.context.conversation_manager.get_human_readable_context(
+        ) = await conversations.get_human_readable_context(
             umo, conversation_id, page=1, page_size=max(1, min(count, self.max_lines))
         )
         body = "\n".join(rows) or "（没有可读记录）"
@@ -964,6 +1326,36 @@ class ShowcasePlugin(Star):
             f"样式 = {style_name}，data = {interaction.data}\n"
             "注意：QQ 官方把 danger 映射成默认灰，Telegram/LINE 不显示颜色。"
         )
+
+    # ------------------------------------------------------------------
+    # ChatUI 交互卡片回调（AstrBot >= 4.30.0）
+    # ------------------------------------------------------------------
+
+    @_ui_action(CHAT_VIEW_ACTION_INCREMENT)
+    async def showcase_chat_view_increment(self, event: AstrMessageEvent) -> None:
+        """处理计数卡片的「增加」操作，返回完整数据快照以替换当前卡片数据。"""
+        interaction = event.get_ui_interaction()
+        if interaction is None:
+            return
+        view_data = getattr(getattr(interaction, "view", None), "data", None) or {}
+        try:
+            count = int(view_data.get("count", 0))
+        except (TypeError, ValueError):
+            count = 0
+        payload = interaction.data if isinstance(interaction.data, dict) else {}
+        try:
+            amount = int(payload.get("amount", 1))
+        except (TypeError, ValueError):
+            amount = 1
+        amount = max(1, min(amount, 10))
+        yield event.view_result(data={"count": count + amount})
+
+    @_ui_action(CHAT_VIEW_ACTION_RESET)
+    async def showcase_chat_view_reset(self, event: AstrMessageEvent) -> None:
+        """处理计数卡片的「重置」操作。"""
+        if event.get_ui_interaction() is None:
+            return
+        yield event.view_result(data={"count": 0})
 
     @filter.command("showcase-platform")
     @filter.platform_adapter_type(filter.PlatformAdapterType.ALL)
