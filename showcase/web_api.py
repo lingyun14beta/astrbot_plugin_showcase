@@ -1,8 +1,8 @@
-"""WebUI Page 的后端接口。
+"""WebUI 插件视图的后端接口。
 
-页面（``pages/showcase/``）通过 ``window.AstrBotPluginPage`` bridge 调用这里的接口。
-4.29 起 bridge 的首选名是 ``window.AstrBotPluginView``（旧名保留为别名），页面目录也推荐
-``views/`` —— 本插件仍用旧名与 ``pages/``，为了兼容 4.27/4.28（见 README 第三节）。
+独立页面（``views/showcase/``）通过 ``window.AstrBotPluginView`` bridge 调用这里的接口。
+页面目录与 bridge 名称自 AstrBot 4.29.0 起改用 ``views/`` 与 ``window.AstrBotPluginView``
+（旧名保留为别名，见 README 第三节）。
 与 ``@filter.*`` 不同，**Web API 不经过 star_handlers_registry**：它只是登记在
 ``Context.registered_web_apis`` 这个普通列表里（见 ``astrbot/core/star/context.py``），
 所以可以放在子模块里 —— 这也是 ``astrbot_plugin_journal`` 等插件的做法。
@@ -10,23 +10,33 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import time
 from pathlib import Path
 from typing import Any
 
-from astrbot.api.web import error_response, json_response, request
+from astrbot.api.web import (
+    PluginUploadFile,
+    error_response,
+    file_response,
+    json_response,
+    request,
+    stream_response,
+)
 from astrbot.core.star.star_handler import star_handlers_registry
 
 PLUGIN_NAME = "astrbot_plugin_showcase"
 """与 metadata.yaml 的 name 保持一致；路由要带上它，页面里调用时不带。"""
 
 I18N_DIR = Path(__file__).resolve().parent.parent / ".astrbot-plugin" / "i18n"
+README_PATH = Path(__file__).resolve().parent.parent / "README.md"
 
 WEB_API_DISABLED = "插件未启用，或 enabled_features 未勾选 web_api"
 
 
 class ShowcaseWebAPI:
-    """Page 用到的 4 个接口：连通性、运行状态、注册清单、KV 读写。
+    """插件视图用到的 7 个接口：连通性、运行状态、注册清单、KV 读写、上传、下载、SSE。
 
     Attributes:
         plugin: 插件实例，用于读配置/状态与读写 KV。
@@ -53,6 +63,15 @@ class ShowcaseWebAPI:
         )
         context.register_web_api(
             f"{prefix}/kv", self.api_kv, ["POST"], "写入一条 KV 记录"
+        )
+        context.register_web_api(
+            f"{prefix}/upload", self.api_upload, ["POST"], "上传文件示例"
+        )
+        context.register_web_api(
+            f"{prefix}/download", self.api_download, ["GET"], "下载示例文件"
+        )
+        context.register_web_api(
+            f"{prefix}/stream", self.api_stream, ["GET"], "SSE 事件流示例"
         )
 
     async def api_ping(self):
@@ -114,6 +133,53 @@ class ShowcaseWebAPI:
         }
         await self.plugin.put_kv_data("last_kv", record)
         return json_response({"stored": await self.plugin.get_kv_data("last_kv", None)})
+
+    async def api_upload(self):
+        """POST /upload：保存上传的文件到插件数据目录，演示 bridge.upload。"""
+        if not self._available():
+            return error_response(WEB_API_DISABLED, status_code=403)
+        files = await request.files()
+        upload = files.get("file")
+        if not isinstance(upload, PluginUploadFile):
+            return error_response("missing file field", status_code=400)
+        filename = Path(upload.filename or "upload.bin").name
+        target_dir = Path(self.plugin.data_dir) / "uploads"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target = target_dir / filename
+        written = await upload.save(target)
+        return json_response(
+            {
+                "filename": filename,
+                "bytes": written,
+                "content_type": upload.content_type,
+                "saved_to": target.relative_to(Path(self.plugin.data_dir)).as_posix(),
+            }
+        )
+
+    async def api_download(self):
+        """GET /download：下载插件 README，演示 bridge.download / file_response。"""
+        if not self._available():
+            return error_response(WEB_API_DISABLED, status_code=403)
+        if not README_PATH.is_file():
+            return error_response("README.md not found", status_code=404)
+        return file_response(
+            README_PATH,
+            filename="astrbot_plugin_showcase-README.md",
+            content_type="text/markdown; charset=utf-8",
+        )
+
+    async def api_stream(self):
+        """GET /stream：返回 SSE 事件流，演示 bridge.subscribeSSE / stream_response。"""
+        if not self._available():
+            return error_response(WEB_API_DISABLED, status_code=403)
+
+        async def events():
+            for index in range(1, 4):
+                payload = {"step": index, "message": f"showcase event {index}"}
+                yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                await asyncio.sleep(0.2)
+
+        return stream_response(events())
 
     def _available(self) -> bool:
         """插件启用且勾选了 web_api 时才对外提供服务。

@@ -21,6 +21,12 @@
         "Info",
         "Warning",
         "Error"
+      ],
+      "subtitles": [
+        "Everything, for debugging",
+        "Default level",
+        "Warnings and errors only",
+        "Errors only"
       ]
     },
     "cooldown_seconds": {
@@ -33,7 +39,7 @@
     },
     "enabled_features": {
       "description": "Extension points under demo",
-      "hint": "Per-item switches: hooks = the 14 event hooks log; message = the rule listener; llm_tool = the LLM tool logs; web_api = the plugin page backend; storage = KV persistence; agent = the class-based LLM tool and the tool loop; push = the proactive push background task. Unchecked items are skipped.",
+      "hint": "Per-item switches: hooks = the 14 event hooks log; message = the rule listener; llm_tool = the LLM tool logs; web_api = the plugin page backend; storage = KV persistence; agent = the class-based LLM tool, the tool loop and the programmatic agent; push = the proactive push background task. Unchecked items are skipped.",
       "labels": [
         "Event hooks",
         "LLM tools",
@@ -92,7 +98,8 @@
       "debug_dump": {
         "description": "Internal debug dump",
         "hint": "Demonstrates the invisible key: hidden in the WebUI but still kept in the config file; enabling it adds one more line to /showcase config."
-      }
+      },
+      "hint": "Demonstrates collapsed: starting with AstrBot 4.30.0 this group is collapsed by default; 4.29.4 and older ignore the key and expand it."
     },
     "rules": {
       "description": "Message rules",
@@ -150,14 +157,29 @@
     "inject_context": {
       "description": "Inject temporary context",
       "hint": "When on, on_llm_request appends one temporary context part (time / session / platform) to every request, demonstrating extra_user_content_parts + mark_as_temp (not stored in history, does not break the cache)."
+    },
+    "demo_umo": {
+      "description": "Demo: pick a session source",
+      "hint": "Demonstrates _special: umo — from 4.29.4 the config page opens a session picker and stores the full UMO string. This plugin only echoes it; requires WebUI >= 4.29.4, otherwise it degrades to a text box."
+    },
+    "demo_sender": {
+      "description": "Demo: pick users",
+      "hint": "Demonstrates _special: sender_id — from 4.29.4 the config page opens a user picker and stores a list of user IDs. This plugin only echoes it; requires WebUI >= 4.29.4, otherwise it degrades to a plain list editor."
     }
   },
-  "pages": {
+  "chat": {
+    "locale_demo": {
+      "heading": "System language demo",
+      "response": "The system language of this session is {locale}. This reply comes from the plugin's English localization.",
+      "manual_hint": "Run /showcase i18n without arguments to use the session language, or pass zh-CN, en-US or ja-JP to inspect a specific locale."
+    }
+  },
+  "views": {
     "showcase": {
       "title": "Capability Showcase",
       "description": "Demonstrates a plugin Page: iframe isolation, bridge calls, i18n and theme following.",
       "heading": "AstrBot plugin capabilities",
-      "subtitle": "This page is rendered entirely from static files inside the plugin directory and talks to the plugin backend through window.AstrBotPluginPage.",
+      "subtitle": "This page is rendered entirely from static files inside the plugin directory and talks to the plugin backend through window.AstrBotPluginView.",
       "context_section": "Runtime context",
       "plugin_name": "Plugin name",
       "display_name": "Display name",
@@ -171,10 +193,37 @@
       "load_commands": "Load registered commands (apiGet)",
       "write_kv": "Write a KV entry (apiPost)",
       "ping": "Ping the backend (apiGet)",
+      "upload": "Upload a file (bridge.upload)",
+      "download": "Download a sample file (bridge.download)",
+      "sse": "Subscribe to SSE (subscribeSSE)",
+      "select_file": "Choose a file to upload first.",
       "loading": "Requesting…",
       "empty": "Use the buttons above to fire a bridge call.",
       "output": "Response",
-      "bridge_note": "The bridge also offers upload / download / subscribeSSE; see the plugin README."
+      "bridge_note": "The bridge's upload / download / subscribeSSE calls are wired to demo endpoints on this page."
+    },
+    "showcase_counter": {
+      "title": "Interactive Card",
+      "description": "Demonstrates a ChatUI interactive message view and @filter.ui_action callbacks.",
+      "label": "Current count",
+      "increment": "Add 1",
+      "reset": "Reset",
+      "unavailable": "The current host does not support view actions.",
+      "failed": "The action failed. Please try again."
+    },
+    "showcase_workbench": {
+      "title": "Showcase Workbench",
+      "description": "Demonstrates the ChatUI workbench resident page, bridge.chat.fill / send and the sessionId.",
+      "heading": "Showcase Workbench",
+      "session_label": "Current session",
+      "no_session": "No active session",
+      "fill_button": "Fill the chat box",
+      "send_button": "Send a test message",
+      "fill_text": "Showcase workbench demo: please ignore this filled text.",
+      "send_text": "Please reply: Showcase workbench test succeeded.",
+      "note": "Open this page from the workbench + launcher to use bridge.chat.fill / send.",
+      "view_mode_note": "Opened from a message or command, so this page only displays view data. Open it from the workbench + launcher to use chat controls.",
+      "failed": "The action failed. Please try again."
     }
   }
 }

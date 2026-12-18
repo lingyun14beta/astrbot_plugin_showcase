@@ -16,15 +16,18 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from astrbot.api import logger
+from astrbot.api import FunctionTool, logger
 from astrbot.api.event import AstrMessageEvent
 from astrbot.api.message_components import Plain
 from astrbot.api.provider import LLMResponse, ProviderRequest
-from astrbot.core.agent.message import TextPart
-from astrbot.core.agent.run_context import ContextWrapper
-from astrbot.core.agent.tool import FunctionTool
-from astrbot.core.astr_agent_context import AstrAgentContext
 from mcp.types import CallToolResult
+
+try:
+    from astrbot.api.agents import AstrAgentContext, ContextWrapper, TextPart
+except ImportError:  # AstrBot < 4.30.0
+    from astrbot.core.agent.message import TextPart
+    from astrbot.core.agent.run_context import ContextWrapper
+    from astrbot.core.astr_agent_context import AstrAgentContext
 
 LOG = "[showcase]"
 

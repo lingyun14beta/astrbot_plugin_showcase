@@ -8,6 +8,10 @@
 
 两种工具注册后都会出现在模型可用的工具列表里：装饰器方式进
 ``astrbot.core.provider.register.llm_tools``，类式方式进 ``context.add_llm_tools()`` 维护的列表。
+
+导入路径说明：AstrBot 4.30.0 起，公共模块 ``astrbot.api`` 导出 ``FunctionTool`` / ``ToolExecResult``，
+``astrbot.api.agents`` 导出 ``AstrAgentContext`` / ``ContextWrapper``；更早版本回退到内部模块，
+以维持 ``metadata.yaml`` 中 ``astrbot_version: ">=4.29.4"`` 的兼容范围。
 """
 
 from __future__ import annotations
@@ -15,11 +19,19 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from astrbot.core.agent.run_context import ContextWrapper
-from astrbot.core.agent.tool import FunctionTool, ToolExecResult
-from astrbot.core.astr_agent_context import AstrAgentContext
 from pydantic import Field
 from pydantic.dataclasses import dataclass
+
+try:
+    from astrbot.api import FunctionTool, ToolExecResult
+except ImportError:  # AstrBot < 4.30.0
+    from astrbot.core.agent.tool import FunctionTool, ToolExecResult
+
+try:
+    from astrbot.api.agents import AstrAgentContext, ContextWrapper
+except ImportError:  # AstrBot < 4.30.0
+    from astrbot.core.agent.run_context import ContextWrapper
+    from astrbot.core.astr_agent_context import AstrAgentContext
 
 
 @dataclass
@@ -78,7 +90,7 @@ class ShowcaseSlowReportTool(FunctionTool[AstrAgentContext]):
     """后台任务型工具：耗时工作丢到后台，立刻把任务号还给模型。
 
     ``is_background_task=True`` 时 AstrBot 不会等工具跑完（见
-    ``core/astr_agent_tool_exec.py`` 的 ``_execute_background``）：它立刻把
+    ``astrbot/core/astr_agent_runtime/tool_executor.py`` 的 ``_execute_background``）：它立刻把
     ``Background task submitted. task_id=...`` 返回给模型，真正的执行在后台任务里进行，
     完成后 AstrBot 会带着结果重新唤醒主 agent。唤醒时的提示语可以用
     ``event.set_extra("background_note", ...)`` 自定义 —— 这里就这么做了。

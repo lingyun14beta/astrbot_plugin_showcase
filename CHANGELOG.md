@@ -6,6 +6,118 @@
 >
 > 约定：发版时让 `metadata.yaml` 的 `version` 与本文档最新一节的标题一致。
 
+## 未发布
+
+> 本节记录尚未发版的改动。按要求暂不修改 `metadata.yaml` 中的 `version`（仍为 `v1.4.0`），
+> 后续发版时再为这些条目确定版本号并同步 `metadata.yaml`。
+
+### 新增
+
+- **插件间服务**（AstrBot 4.30.4+）：新增 `service_protocol.py` 定义 `ShowcaseEchoService`
+  （`@service_contract("showcase-echo")`），`showcase/services.py` 提供实现；`initialize()` 中通过
+  `context.service.provide()` 发布，`/showcase service <文本>` 使用 `context.service.require()` 调用。
+- **编程式 Agent**（4.30.0+）：新增 `/showcase agent-run <任务>`，通过 `context.agent.run_turn()` 向当前会话提交
+  `PlainInput`，等待 `run.result()` 并输出状态。
+- **ChatUI 交互卡片**（4.30.0+）：新增 `/showcase chat-view`、`views/showcase_counter/` 与
+  `@filter.ui_action` 回调（`showcase:view:increment` / `showcase:view:reset`），并在 `metadata.yaml` 中声明
+  `chat_message` 视图。
+- **公共 Agent / 工具导入**：`showcase/hooks.py`、`showcase/tools.py` 在 4.30.0+ 使用 `astrbot.api` 与
+  `astrbot.api.agents` 的公共导出，旧版本自动回退到内部模块导入。
+- **插件视图迁移**：独立页面由 `pages/showcase/` 迁移到 `views/showcase/`，bridge 改为
+  `window.AstrBotPluginView`，i18n 顶层键改为 `views.showcase.*`；`metadata.yaml` 声明 `plugin_page` 视图。
+- **版本探测与兼容**：新增 `showcase/compat.py`；`/showcase version` 显示运行版本以及对
+  `context.agent`、`context.service`、`context.storage`、`context.reload_star`、`context.conversations`、
+  `context.get_locale`、`event.view_result`、`filter.ui_action` 的可用性探测。`get_astrbot_version()` 在 4.30.5 之前回退到
+  `astrbot.__version__`；`context.conversations` 在旧版本回退到 `context.conversation_manager`。
+- **会话系统语言**：新增 `/showcase locale`，通过 `context.get_locale()` 读取 AstrBot「系统语言」设置并返回
+  对应语言的文案；`/showcase i18n` 省略 locale 时也使用当前会话语言。i18n JSON 增加 `chat.locale_demo.*`
+  （zh-CN / en-US / ja-JP）；4.30.0 之前没有 `get_locale` 时回退到 `zh-CN` 并显示升级提示。
+- **插件级 KV 句柄**：新增 `/showcase storage`，在 `context.storage` 可用时使用 `get/set/keys`；
+  4.30.5 正式版及更早版本返回升级提示。
+- **判断模型**：新增 `/showcase decision <问题>`，演示 `context.decision.yes_no()`；未配置判断提供商或调用失败时
+  给出配置提示。
+- **对话事件日志**（4.30.0+）：新增 `/showcase conversation`，使用
+  `context.conversations.append_plugin_event()` 写入插件事件并用 `get_conversation()` 读回对话；
+  旧版本返回升级提示。
+- **ChatUI 工作台**（4.30.0+）：新增 `views/showcase_workbench/`（`target: chat_workbench_with_launcher`）与
+  `/showcase workbench`；页面演示 `sessionId`、`bridge.chat.fill()` / `bridge.chat.send()` 以及
+  `bridge.view.subscribe()` 两种打开方式。
+- **Web API 文件与 SSE**：新增 `/upload`、`/download`、`/stream` 接口；插件页面演示
+  `bridge.upload()`、`bridge.download()`、`bridge.subscribeSSE()`。
+- **4.30.x 功能降级与升级提示**：`/showcase agent-run`（4.30.0+）、`/showcase chat-view`（4.30.0+）、
+  `/showcase service`（4.30.4+）、`/showcase reload`（4.30.4+）在能力缺失时均返回包含当前版本与最低要求的提示；
+  `filter.ui_action` 回调装饰器在 4.29.x 上退化为空装饰器，不影响插件导入与其余功能。
+- **其他 4.30 演示**：管理员命令 `/showcase reload <插件名>` 使用 `context.reload_star()`（4.30.4+）；
+  `/showcase history` 优先使用 `context.conversations`（4.30.0 首选名）；`metadata.yaml` 增加 `category: utility`。
+- **版本下限**：`metadata.yaml` 的 `astrbot_version` 保持 **`>=4.29.4`**；插件自身 `version` 仍保持 `v1.4.0`。
+- **测试**：新增编程式 Agent、插件服务、热重载、ChatUI 卡片回调、版本与能力探测、旧版本降级提示与元数据声明的测试用例。
+
+### 文档
+
+- 将 README 开头、适用对象、阅读方式、钩子说明、交互按钮注意事项等段落的口语化表述改为正式书面语；
+  `skills/showcase-guide/SKILL.md` 的指引措辞同步调整。
+- 对齐 AstrBot **4.30.0** 已发布的现状，修正 README、`metadata.yaml` 注释、配置项 `hint` 与
+  `/showcase config` 输出中「4.30 线未发版」等过期说明：`collapsed` 自 4.30.0 起生效；交互式消息组件
+  （`views` / `event.view_result()` / `@filter.ui_action`）亦自 4.30.0 起可用。
+- README 第八节新增「AstrBot 4.30.0 重构：子 agent 与 LLM 工具（版本边界）」小节，按 4.30.0 前后对照：
+  公共导入（`astrbot.api` / `astrbot.api.agents`）、`context.agent`（`AgentService`）、子 agent
+  （`context.subagent_orchestrator` 移除，改为配置档级专用 Agent 与内置子 agent 工具）、工具执行模块迁移
+  （`astr_agent_tool_exec.py` → `astr_agent_runtime/tool_executor.py`）以及运行时事件与结果。
+- README 第九节更新为 4.29 / 4.30 新增扩展点与本分支的覆盖情况；除需要第二个提供方插件的
+  `metadata.yaml dependencies` 外，均已添加对应演示或声明；同时列出晚于 4.30.5 的未发版项
+  （`context.storage`、`config.schema.json`）。
+- 更新 `showcase/tools.py` 文档字符串中已移除的 `astrbot/core/astr_agent_tool_exec.py` 路径引用为
+  `astrbot/core/astr_agent_runtime/tool_executor.py`。
+
+### 兼容性与验证
+
+- 结论：在 AstrBot 4.29.4 上可加载并运行基础功能；4.30.0~4.30.5 及 master 的专属能力通过能力探测启用，
+  缺失时返回升级提示。`metadata.yaml` 的 `astrbot_version` 保持 `>=4.29.4`，`version` 保持 `v1.4.0`。
+- 验证环境：AstrBot `master`（`9959dd5db`，基于 4.30.5，含 4.30.5 之后的未发版提交）。
+  `pytest` 78 项通过；`ruff check .` 与 `ruff format --check .` 通过。
+- 本次未修改 `metadata.yaml` 的 `version` 字段，未推送。
+
+## v1.4.0
+
+把 4.29 新增的「配置页能力」也补齐：样式按钮、`subtitles`、`_special: umo` / `sender_id`、`collapsed`。
+
+### 新增
+
+- **四种按钮样式**：`/showcase button` 改成两排——第一排 `default` / `primary` / `success` / `danger` 各一个
+  （共用 `@filter.button_action()` 通配处理器，按 `showcase:style:` 前缀过滤），第二排是原来的「确认 / 文档」
+- **`subtitles`**（WebUI 4.29.1+）：`log_level` 的四个下拉选项各带一句副标题
+- **`_special: umo`**（4.29.4+）：`demo_umo`，配置页弹「选择会话来源」，保存完整 UMO 字符串
+- **`_special: sender_id`**（4.29.4+）：`demo_sender`，配置页弹「选择用户」，保存用户 ID 列表
+- **`collapsed: true`**（4.30 线，PR #11067）：`advanced` 分组默认收起；4.29.4 上会被忽略
+- `/showcase config` 回显这三个新字段（`demo_umo` / `demo_sender` / `advanced.collapsed`），摘要从 18 行变成 21 行
+- 文档：按钮小节补「四种样式 × 各平台映射」表、通配处理器与 ID 唯一性说明；配置表、4.29 能力表同步
+
+### 说明
+
+- 新增的三个 Schema 能力都是**只演示、不参与逻辑**，值只在 `/showcase config` 回显
+- `collapsed` 属于未发版的 4.30 线，写进 Schema 不会影响 4.29.4 的渲染（该键被忽略）
+- 版本下限仍是 `>=4.29.4`（交互按钮），`dev` 分支继续维持 `>=4.27.3`
+
+## v1.3.0
+
+新增「交互按钮」演示（`feat/buttons` 分支）：`/showcase button` 发一排按钮，`@filter.button_action` 收点击。
+
+### 新增
+
+- **指令**：`/showcase button` —— 一个回调按钮（`showcase:confirm`）+ 一个链接按钮（文档），带 `action_timeout=120`
+  与 `fallback_text`
+- **回调**：`@filter.button_action("showcase:confirm")` handler，回复里回显 `action_id` / `data` / `source_message_id`，
+  演示 `event.get_button_interaction()` 的用法
+- **文档**：README 新增「交互按钮」小节（组件用法、过期语义、各平台支持度、QQ 官方的 5×5 与 1024 字节限制）
+- **测试**：消息链里确实是 `ActionRow` + 两个 `Button`（含超时与回退文案）、回调 handler 的输出内容
+
+### 说明
+
+- **本分支 `astrbot_version` 从 `>=4.27.3` 抬到 `>=4.29.4`**：交互按钮是 4.29.4 才加的能力，4.27/4.28 上无法加载
+- `dev` 分支保持 `>=4.27.3` 且不含按钮演示，两条线功能其余部分一致
+- 平台支持度：QQ 官方机器人 / Telegram / 飞书 / 钉钉 / Discord / Slack / LINE / KOOK / Satori / 企业微信 / WebChat 支持回调；
+  OneBot v11、Misskey、公众号、微信个人号只做文字回退
+
 ## v1.2.0
 
 对齐 AstrBot **4.29.4**（master 上已含未发版的 4.30 线改动）核对一遍文档结论：代码不用改，改的是过期的说法。

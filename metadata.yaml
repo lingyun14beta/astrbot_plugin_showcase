@@ -4,15 +4,25 @@ name: astrbot_plugin_showcase # 插件唯一识别名；与 author 一起组成 
 display_name: AstrBot Showcase # WebUI / 插件市场展示名；可被 .astrbot-plugin/i18n 下的 metadata.display_name 覆盖
 desc: AstrBot 插件能力全景示例：配置 Schema、事件钩子、国际化、WebUI Page、LLM 工具与持久化存储。
 short_desc: 一个插件看懂 AstrBot 插件能做什么 # 插件市场卡片用的一句话简介；缺省时回退显示 desc
-version: v1.2.0 # 版本号，格式 v1.1.1 或 v1.1（与 CHANGELOG.md 最新一节的标题一致）
+version: v1.4.0 # 版本号，格式 v1.1.1 或 v1.1（与 CHANGELOG.md 最新一节的标题一致）
 author: lingyun14beta
+category: utility # 插件市场分类（市场侧字段，AstrBot 本体不读）
 repo: https://github.com/lingyun14beta/astrbot_plugin_showcase # 插件仓库地址；缺失时 AstrBot 无法检查更新
 # 【市场侧字段】仅插件市场（cloud.astrbot.app）读取，AstrBot 本体不解析——详见 README「已知边界」。
 # 与 tags 不同，它连本地 WebUI 也读不到：详情页「作者网站」只认市场接口返回的 social_link。
 social_link: https://github.com/lingyun14beta
-astrbot_version: ">=4.27.3" # PEP 440 版本范围；当前 AstrBot 不满足时会被阻止加载
+astrbot_version: ">=4.29.4" # PEP 440 版本范围；当前 AstrBot 不满足时会被阻止加载
 # 下限依据（用 git 历史逐个 API 反查，括号内为该 API 最早出现的版本）：
-#   【决定下限】context.activate_llm_tool_async —— 4.27.3（/showcase tools on|off 的运行时开关）
+#   【本分支决定下限】交互按钮 filter.button_action / ActionRow / Button —— 4.29.4（/showcase button）
+#   以下 4.30.x 能力均在代码中做运行时能力检测，旧版本会跳过并给出升级提示：
+#   4.30.0：公共 agent / 工具导入（提供失败回退）、context.agent.run_turn、
+#           ChatUI 交互视图 event.view_result / filter.ui_action、context.conversations、
+#           context.get_locale（旧版本回退到 zh-CN）
+#   4.30.4：类型化插件服务 context.service(provide/require) / @service_contract、context.reload_star
+#   4.30.5：astrbot.api.util.get_astrbot_version（回退到 astrbot.__version__）
+#   4.30.5 之后（master，未发版）：context.storage（/showcase storage 仅在可用时启用）
+#   views/ 目录、views 元数据声明与 window.AstrBotPluginView bridge —— 4.29.0（更早为 pages/）
+#   【dev 分支决定下限】context.activate_llm_tool_async —— 4.27.3（/showcase tools on|off 的运行时开关）
 #   类式工具与工具循环：context.add_llm_tools —— 4.5.1；context.tool_loop_agent —— 4.5.7
 #   定时任务 context.cron_manager.add_basic_job —— 4.14.0；后台任务型工具 is_background_task —— 4.14.0
 #   多轮会话 session_waiter —— 3.4.36；子 agent register_agent —— 4.0.0
@@ -23,13 +33,41 @@ astrbot_version: ">=4.27.3" # PEP 440 版本范围；当前 AstrBot 不满足时
 #   平台适配器 register_platform_adapter —— 3.4.0；logo_path —— 4.3.0；
 #   support_proactive_message —— 4.14.1；config_metadata / i18n_resources —— 4.16.0
 #   插件专属 logger（self.logger）需要 4.26.8，本插件改用 astrbot.api.logger，不受其限制。
-#   4.29 相关（本插件只用注释/文档引用，不进代码路径）：
+#   4.29 相关：
 #     views/ 目录与 AstrBotPluginView bridge、StarMetadata.views —— 4.29.0（pages/ 与旧 bridge 名保留为别名）
-#     配置页 subtitles —— 4.29.1；_special: umo / sender_id —— 4.29.4；交互按钮 filter.button_action —— 4.29.4
-#   4.30 线（master，未发版，不能写进 astrbot_version）：
-#     context.agent / astrbot.api.agents、context.conversations 新名、插件配置页 collapsed —— 未发版
+#     配置页 subtitles —— 4.29.1；_special: umo / sender_id —— 4.29.4；交互按钮 filter.button_action —— 4.29.4；
+#     判断模型 context.decision —— 4.29.4
+#   4.30.0 起：公共 agent / 工具导入、context.agent.run_turn、context.conversations、
+#               conversations.append_plugin_event / append_message、context.get_locale、
+#               ChatUI / 工作台视图（chat_message / chat_workbench_with_launcher）、collapsed
+#   4.30.4 起：类型化插件服务 context.service、metadata.yaml dependencies、context.reload_star
+#   4.30.5 起：astrbot.api.util.get_astrbot_version()
+#   4.30.5 之后（master，未发版）：context.storage；优先读取 config.schema.json
+#   插件依赖版本约束（4.30.4+）需另一个插件作为提供方，本示例未声明 dependencies，语法见官方指南：
+#     dependencies:
+#       author/other-plugin: ">=1.0,<2"
 # 注：这只是 core 侧下限；配置页能否渲染出滑条 / 勾选框 / 模板列表取决于 WebUI 资产版本，
 #     对照 README 的「版本要求：core 与 WebUI 是两条线」一节。
+
+# 插件视图声明：views/<name>/index.html 为入口。showcase 为独立页面，showcase_counter 为 ChatUI 消息组件，
+# showcase_workbench 为 ChatUI 工作台常驻页面（可从工作台「＋」打开）。
+views:
+  - name: showcase
+    target: plugin_page
+    title: 能力展示
+    description: 演示插件页面：iframe 隔离、bridge 通信、i18n 与主题跟随。
+  - name: showcase_counter
+    target: chat_message
+    title: 交互卡片
+    description: 演示 ChatUI 消息交互组件与 @filter.ui_action 回调。
+    version: 1
+    actions:
+      - showcase:view:increment
+      - showcase:view:reset
+  - name: showcase_workbench
+    target: chat_workbench_with_launcher
+    title: Showcase 工作台
+    description: 演示 ChatUI 工作台常驻页面、bridge.chat.fill / send 与会话 sessionId。
 
 # 插件市场用于分类与搜索的标签（市场侧字段，AstrBot 本体不读）
 tags:

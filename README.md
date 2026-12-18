@@ -1,26 +1,29 @@
 # astrbot_plugin_showcase
 
-AstrBot 插件能力全景示例：**一个插件，把所有扩展点各演示一遍**。
+AstrBot 插件能力全景示例：用一个插件演示 AstrBot 提供的主要扩展点。
 
-它由官方 [helloworld 模板](https://github.com/Soulter/helloworld) 改造而来，除了保留原来的 `/helloworld` 指令，
-其余内容全部用来演示「AstrBot 插件到底能做什么」——配置页、钩子、国际化、WebUI Page、LLM 工具、持久化存储。
+本项目由官方 [helloworld 模板](https://github.com/Soulter/helloworld) 改造而来，除保留原模板的 `/helloworld`
+指令外，其余内容用于演示 AstrBot 插件可用的能力：配置页、事件钩子、国际化、插件视图、LLM 工具、持久化存储、
+插件间服务、编程式 Agent 与 ChatUI 交互卡片等。
 
-> 适用版本：AstrBot `>=4.27.3`（`metadata.yaml` 的 `astrbot_version`，下限由 `/showcase tools on|off`
-> 用到的 `activate_llm_tool_async` 决定；注释里列了每个 API 的引入版本）。
+> 适用版本：AstrBot `>=4.29.4`。`metadata.yaml` 中的 `astrbot_version` 注释列出了各 API 的引入版本；
+> 本分支的下限由交互按钮（4.29.4 引入）决定。4.30.x 引入的扩展点在运行时进行能力检测：
+> 旧版本可以使用 4.29.4 支持的全部功能，缺少的能力会返回明确的升级提示。
+> 若需在 4.27.3 上使用，请切换到对应的 `dev` 分支（`dev` 分支最低支持 `>=4.27.3`）。
 
-## 适合谁
+## 适用对象
 
-给**写 AstrBot 插件的人**看的参考实现，不是给终端用户用的功能插件。
+本项目面向**开发 AstrBot 插件的开发者**，定位为参考实现，而非面向终端用户的功能插件。
 
-- 看官方文档嫌慢、看 helloworld 模板嫌少，想直接抄一份能跑的全量示例的插件开发者；
-- 已经被 AstrBot 插件 API 坑过一次、想先摸清「哪些能拆、哪些不能」（见下文）再动手的人；
-- 打算用 AI 写 AstrBot 插件、需要给模型喂一份准确 API 参照的人。
+- 希望直接阅读一份可运行的全量示例、而不必分别查阅官方文档与最小化模板的插件开发者；
+- 已使用过 AstrBot 插件 API，并希望先确认扩展点边界（见下文「可拆分与不可拆分的部分」）的开发者；
+- 使用 AI 辅助编写 AstrBot 插件、需要为模型提供准确 API 参考的开发者。
 
-反过来，两种人不用装：只想要一个能干活的功能插件的人（本插件没有业务功能，只会多出一整棵 `/showcase`
-指令树和一套配置项），以及 AstrBot `<4.27.3` 的用户（`metadata.yaml` 的 `astrbot_version` 会直接拦住加载）。
+以下情况不需要安装本插件：仅需要具备业务功能的功能插件的终端用户（本插件不提供业务功能，只会增加一整套
+`/showcase` 指令树和配置项），以及 AstrBot `<4.29.4` 的用户（`metadata.yaml` 中的 `astrbot_version` 会阻止插件加载）。
 
-最省时间的用法：别整仓库读。`/showcase` 打一遍指令树 → 挑中你想做的那类功能 → 只翻 `showcase/` 下对应的
-那一个文件（每个 70~150 行）。
+推荐的阅读方式：无需通读整个仓库。先执行 `/showcase` 查看完整指令树，选择所需的能力类型，再阅读 `showcase/` 下
+对应的实现文件（每个约 70~150 行）。
 
 ## 安装
 
@@ -37,10 +40,13 @@ git clone https://github.com/lingyun14beta/astrbot_plugin_showcase
 astrbot_plugin_showcase/
 ├── main.py                        # 注册面：全部 @filter.* 装饰器（一行委托）+ 指令 + 装配
 ├── platform_demo.py               # 插件注册的平台适配器（假平台，见「进阶扩展点」）
+├── service_protocol.py            # 插件间服务契约（@service_contract）
 ├── showcase/                      # 子包
 │   ├── rules.py                   #   规则匹配与模糊匹配（不依赖 astrbot，可单测）
 │   ├── hooks.py                   #   14 个钩子的实现
-│   ├── web_api.py                 #   Page 的 4 个后端接口
+│   ├── compat.py                  #   版本 / 能力 / 会话语言探测、升级提示
+│   ├── web_api.py                 #   插件视图的 7 个后端接口（含上传/下载/SSE）
+│   ├── services.py                #   插件间服务实现
 │   ├── cron.py                    #   定时任务
 │   ├── push.py                    #   主动推送后台任务
 │   ├── wizard.py                  #   多轮会话状态机
@@ -51,7 +57,9 @@ astrbot_plugin_showcase/
 ├── metadata.yaml                  # 插件元数据（名称、版本、支持平台、版本约束、市场标签与链接）
 ├── _conf_schema.json              # WebUI 配置页的 Schema
 ├── .astrbot-plugin/i18n/          # 国际化文案（zh-CN / en-US / ja-JP）
-├── pages/showcase/                # WebUI Page（index.html + app.js + style.css）
+├── views/showcase/                # 独立插件页面（index.html + app.js + style.css）
+├── views/showcase_counter/        # ChatUI 交互卡片（index.html + app.js）
+├── views/showcase_workbench/      # ChatUI 工作台常驻页面（index.html + app.js）
 ├── logo.png                       # 插件卡片图标（256×256 占位图，可自行替换）
 ├── CHANGELOG.md                   # 更新日志（AstrBot 在插件详情页按 Markdown 渲染）
 ├── pytest.ini
@@ -59,37 +67,37 @@ astrbot_plugin_showcase/
 └── LICENSE
 ```
 
-### 哪些能拆、哪些不能
+### 可拆分与不可拆分的部分
 
-`main.py` 里保留的是**被 `@filter.*` 装饰的函数本体**，实现一律放子包。这不是风格选择，而是
-AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__module__`
-（`core/star/register/star_handler.py:58`，4.29.4 仍是如此），而 `star_map` 只为
-「定义了 Star 子类的模块」建条目 —— 也就是插件主模块。
+`main.py` 中保留**被 `@filter.*` 装饰的函数本体**，具体实现统一放在子包中。这一安排并非风格选择，而是
+AstrBot 的实现约定：注册时 `handler_module_path` 取自 `handler.__module__`
+（`core/star/register/star_handler.py:59`，4.29.4 起如此），而 `star_map` 只为「定义了 Star 子类的模块」
+创建条目，即插件主模块。
 
-4.29 起**通用钩子派发已经容错**：`call_event_hook` 改用 `star_map.get(handler.handler_module_path)`
-（`core/pipeline/context_utils.py:105-106`），取不到时用模块路径当名字、钩子照常执行。
-但**另一些位置仍然直接索引**，取不到就是 KeyError：
+自 4.29 起，**通用钩子派发已做容错处理**：`call_event_hook` 改用 `star_map.get(handler.handler_module_path)`
+（`core/pipeline/context_utils.py:121`），未命中时以模块路径作为名称并继续执行钩子。
+但**以下位置仍使用直接索引**，未命中会抛出 KeyError：
 
 | 位置 | 触发时机 |
 | --- | --- |
-| `core/core_lifecycle.py:380` | `on_astrbot_loaded` |
-| `core/pipeline/result_decorate/stage.py:165/177/185` | `on_decorating_result`（异常被 `except BaseException` 吞掉 → 钩子**静默不执行**） |
-| `core/platform/manager.py:253` | `on_platform_loaded`（同样在 try 内） |
-| `core/pipeline/waking_check/stage.py:244/264` | 唤醒检查里的异常/停止日志 |
-| `core/provider/func_tool_manager.py:1076/1117` | LLM 工具的启用校验 |
-| `core/star/star_manager.py:1185/1833` | 按模块路径管理插件元数据 |
+| `core/core_lifecycle.py:384` | `on_astrbot_loaded` |
+| `core/pipeline/result_decorate/stage.py:167/174/180/188` | `on_decorating_result`（异常被 `except BaseException` 吞掉 → 钩子**静默不执行**） |
+| `core/platform/manager.py:264` | `on_platform_loaded`（同样在 try 内） |
+| `core/pipeline/waking_check/stage.py:264/290` | 唤醒检查里的异常/停止日志 |
+| `core/provider/func_tool_manager.py:1024/1026` | LLM 工具的启用校验 |
+| `core/star/star_manager.py:1582/1601/2359` | 按模块路径管理插件元数据 |
 
-结论没变（装饰器放主模块最安全），但后果要按钩子区分：**部分钩子静默失效，部分会抛 KeyError**。
+结论保持不变（装饰器应放在主模块），但不同钩子的失败表现不同：**部分钩子会静默不执行，部分会抛出 KeyError**。
 
-所以本插件的做法是：**main.py 只写「装饰器 + 一行委托」**（和官方内置插件把指令实现放进
-`commands/` 同一个套路），逻辑放 `showcase/hooks.py`。
+因此，本插件的做法是：**`main.py` 只保留「装饰器 + 一行委托」**（与官方内置插件将指令实现放入
+`commands/` 的做法一致），具体逻辑放在 `showcase/hooks.py`。
 
-**可以随便拆的**：Web API handler（只登记在 `Context.registered_web_apis` 这个普通列表里，
+**可独立拆分的部分**包括：Web API handler（只登记在 `Context.registered_web_apis` 这个普通列表中，
 不经过 `star_handlers_registry`，见 `showcase/web_api.py`）、类式 LLM 工具
-（`_resolve_tool_handler_module_path` 会把子模块路径归一化到插件主模块，工具归属仍然正确）、
+（`_resolve_tool_handler_module_path` 会将子模块路径归一化到插件主模块，工具归属仍然正确）、
 平台适配器（`@register_platform_adapter` 按 `cls.__module__` 记录路径，注销时按前缀匹配，
-放子包也能被正确清理 —— 本插件仍把它放根目录，理由是 `logo_path` 的相对路径，
-见「插件提供的平台适配器」）、以及所有纯逻辑与状态机。
+放在子包中也能被正确清理；本插件仍将其放在根目录，原因是 `logo_path` 的相对路径，
+见「插件提供的平台适配器」），以及所有纯逻辑与状态机。
 
 其中 `CHANGELOG.md` 也是 AstrBot 认的约定：插件详情页会读插件目录下的更新日志文件
 （依次尝试 `CHANGELOG.md` → `changelog.md` → `CHANGELOG` → `changelog`，见
@@ -102,16 +110,26 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
 | `/showcase hello` | 指令组 + 子指令 + 读取配置 |
 | `/showcase ping` | 基于配置的会话级冷却 |
 | `/showcase config` | `object` 嵌套配置读取、输出限长（`max_lines` 截断） |
+| `/showcase version` | 查询运行版本（4.30.5+ 使用 `get_astrbot_version()`，旧版本回退到 `astrbot.__version__`）并探测可用能力 |
+| `/showcase service <文本>` | `context.service.require()` 调用插件间服务（4.30.4+） |
+| `/showcase reload <插件名>` | `context.reload_star()` 重载其他插件（仅管理员，4.30.4+） |
+| `/showcase storage` | `context.storage` 插件级 KV 句柄（需要包含 4.30.5 之后提交的版本；旧版本提示升级） |
+| `/showcase decision <问题>` | `context.decision.yes_no` 判断模型调用（4.29.4+；需配置判断提供商） |
+| `/showcase conversation` | `context.conversations.append_plugin_event` / `get_conversation` 对话事件记录（4.30.0+） |
 | `/showcase rules` | `template_list` 规则解析（`__template_key`） |
 | `/showcase say <别名>` | `dict` 类型配置读取 |
 | `/showcase notes` | `file` 类型配置 + 插件数据目录 |
 | `/showcase ask <问题>` | `context.llm_generate` 直接调用模型 |
 | `/showcase pipeline <问题>` | `event.request_llm`：走正常会话管线（带人设/工具/历史） |
 | `/showcase agent <任务>` | `context.tool_loop_agent` 工具循环（模型自行调用工具） |
+| `/showcase agent-run <任务>` | `context.agent.run_turn` 向当前会话提交编程式 Agent 输入（4.30.0+） |
 | `/showcase tools [on\|off]` | 类式 `FunctionTool` 列表 + 运行时启用/停用 |
-| `/showcase history [n]` | `ConversationManager`：读取当前会话的历史消息 |
+| `/showcase history [n]` | `context.conversations`：读取当前会话的历史消息（4.30.0 首选名） |
+| `/showcase workbench` | ChatUI 工作台视图 `chat_workbench_with_launcher` + `event.view_result`（4.30.0+） |
 | `/showcase card` | `Star.html_render` 渲染 HTML 为图片（实现在 `core/star/base.py:104`，另有 `context.html_renderer` 可直接调用） |
 | `/showcase chain` | `At` / `Plain` 消息组件与消息链 |
+| `/showcase button` | 交互按钮：两排（四种样式 + 回调/链接），`ActionRow` / `Button` + `@filter.button_action` 回调 |
+| `/showcase chat-view` | ChatUI 交互卡片：`event.view_result` + `@filter.ui_action` 回调（4.30.0+） |
 | `/showcase react` | `event.react()` 表情回应 |
 | `/showcase typing` | `event.send_typing()` / `stop_typing()` |
 | `/showcase silent <文本>` | `event.should_call_llm(False)` 拦截 LLM |
@@ -123,7 +141,8 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
 | `/showcase extras <内容>` | `event.set_extra/get_extra`：挂在事件上，由钩子读出来 |
 | `/showcase stream` | `event.send_streaming` 分块发送（仅部分平台支持） |
 | `/showcase state` | KV 存储读写 + 钩子调用计数 |
-| `/showcase i18n [locale]` | 读取 `.astrbot-plugin/i18n` 文案 |
+| `/showcase locale` | `context.get_locale()`：按 AstrBot 系统语言返回对应语言文案（4.30.0+；旧版本回退 `zh-CN`） |
+| `/showcase i18n [locale]` | 读取 `.astrbot-plugin/i18n` 文案；省略 locale 时使用当前会话系统语言 |
 | `/showcase-admin` | `permission_type(ADMIN)` 权限过滤 |
 | `/showcase-platform` | `platform_adapter_type` 平台过滤 |
 | `/showcase-recall` | 平台原生 API（`event.bot.api.call_action`，仅 QQ/aiocqhttp） |
@@ -131,12 +150,18 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
 | `/showcase-fuzzy` | `custom_filter` 自定义过滤器 |
 | `/helloworld` | 模板原指令，最小可用示例 |
 
-`/showcase` 后面不带子指令时，AstrBot 会把整棵指令树连同每个子指令的参数类型打印出来，可以直接当帮助用。
+`/showcase` 后面不带子指令时，AstrBot 会输出完整指令树以及各子指令的参数类型，可直接作为帮助信息使用。
 
-需要真机手测的几条：`/showcase agent`（要先配「演示用模型」，且模型得愿意调工具）、
+需要在实际平台上手动验证的指令包括：`/showcase agent`（需要先配置「演示用模型」，且模型需愿意调用工具）、
+`/showcase agent-run`（使用当前会话的 Agent 配置与模型）、`/showcase chat-view`（需要 ChatUI / 支持交互视图的平台，
+否则回退为文字）、`/showcase service`（需要插件已完成 `initialize()`）、`/showcase reload`（仅管理员，且需指定其他插件）、
+`/showcase storage`（需要包含 4.30.5 之后提交的 AstrBot，例如当前 master 或下一正式版本）、
+`/showcase decision`（需要先在「模型提供商 → 判断」中配置判断提供商）、
+`/showcase workbench`（ChatUI 调用工作台目标；也可从工作台「＋」打开）、
+`/showcase conversation`（需要已有当前对话；仅 4.30.0+ 支持插件事件写入）、
 `/showcase push`（真的会往会话里推消息，记得 `push off`）、`/showcase cron`（真的会按表达式推送）、
 `/showcase-recall`（仅 QQ 生效）、`/showcase stream`（仅 Telegram / QQ 官方私聊，aiocqhttp 走 fallback）、
-`/showcase react` / `/showcase typing`（平台支持度不一，不支持时插件会回一句提示而不是报错）。
+`/showcase react` / `/showcase typing`（平台支持度不一，不支持时插件会返回提示信息而非直接报错）。
 
 ## 二、配置页（WebUI 里试）
 
@@ -146,7 +171,7 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
 | --- | --- | --- |
 | `enabled` | `bool` | 用 `custom_filter` 做整组指令总开关 |
 | `greeting` | `text` | 多行文本 |
-| `log_level` | `string` | `options` + `labels`（下拉框） |
+| `log_level` | `string` | `options` + `labels` + `subtitles`（4.29.1 起支持选项副标题） |
 | `cooldown_seconds` | `int` | `slider` |
 | `push_interval_seconds` | `int` | `slider`（主动推送间隔） |
 | `session_timeout_seconds` | `int` | `slider`（多轮会话每步超时） |
@@ -159,9 +184,11 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
 | `reply_prefix` | `string` | 非空时 `on_decorating_result` 真的改写消息链 |
 | `inject_context` | `bool` | 开启后 `on_llm_request` 注入临时上下文 |
 | `api_token` | `string` | `secret`（掩码显示）※ 纯演示，插件只回显「已配置／未配置」 |
+| `demo_umo` | `string` | `_special: umo`（4.29.4：选会话来源）※ 仅回显 |
+| `demo_sender` | `list` | `_special: sender_id`（4.29.4：选用户）※ 仅回显 |
 | `aliases` | `dict` | `template_schema` 预设键 |
 | `manual_files` | `file` | `file_types` 上传类型限制 |
-| `advanced` | `object` | 嵌套 `items`、`condition` 条件显示、`invisible` 隐藏项 |
+| `advanced` | `object` | 嵌套 `items`、`condition` 条件显示、`invisible` 隐藏项、`collapsed: true`（4.30.0+ 默认收起） |
 | `rules` | `template_list` | `templates`、`display_item`、`hide_hint_in_list`、模板内多种字段 |
 
 其中两个字段**只用于演示 Schema 修饰键、不参与任何逻辑**，hint 里已写明：
@@ -174,7 +201,8 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
 
 ### 版本要求：core 与 WebUI 是两条线
 
-插件在 `metadata.yaml` 里声明了 **core 侧**的下限（`astrbot_version: ">=4.27.3"`，依据见该文件注释）。
+插件在 `metadata.yaml` 里声明了 **core 侧**的下限（本分支 `astrbot_version: ">=4.29.4"`，由交互按钮决定；
+`dev` 分支是 `>=4.27.3`；依据见该文件注释）。4.30.x 扩展点通过运行时能力探测决定是否启用。
 但**配置页的渲染由 WebUI 资产决定，跟 core 版本可以不一致**——WebUI 旧了不会报错，只是某些修饰键被忽略、字段降级渲染。
 下表是 `_conf_schema.json` 里每个能力的前端引入版本与降级表现：
 
@@ -191,31 +219,32 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
 | `labels` | `log_level` | 3.4.27 | 下拉显示英文原值 |
 | `invisible` | `advanced.debug_dump` | 3.4.2 | 隐藏项会显示出来 |
 
-4.29 起又加了一批配置页/页面能力，**本插件的 Schema 还没有使用**（列在这里便于以后按需加）：
+4.29 起又加了一批配置页/页面能力，本分支也都演示了（`views/` 那几项属于页面而不是 Schema）：
 
-| 能力 | WebUI 引入版本 | 说明 |
+| 能力 | WebUI 引入版本 | 本插件用在哪 |
 | --- | --- | --- |
-| `views/` 目录 / `window.AstrBotPluginView` / `views.<名字>.*` 文案 | 4.29.0 | `pages/`、`pages.<名字>.*`、`window.AstrBotPluginPage` 都保留为别名 |
-| `subtitles` | 4.29.1 | 下拉选项的副标题，按索引与 `options` 对应 |
-| `_special: umo` / `_special: sender_id` | 4.29.4 | 打开「选择会话来源」/「选择用户」弹窗，存 UMO 或用户 ID |
-| `collapsed: true` | **未发版（4.30 线）** | `object` 分组默认收起；4.29.4 及以前会被忽略 |
+| `views/` 目录 / `window.AstrBotPluginView` / `views.<名字>.*` 文案 | 4.29.0 | 已迁移：`views/showcase/`、`window.AstrBotPluginView` 与 `views.showcase.*` 文案 |
+| `subtitles` | 4.29.1 | `log_level` 的下拉副标题 |
+| `_special: umo` / `_special: sender_id` | 4.29.4 | `demo_umo`（选会话来源）/ `demo_sender`（选用户），值只在 `/showcase config` 回显 |
+| `collapsed: true` | 4.30.0 | `advanced` 分组默认收起；4.29.4 及以前忽略该键、正常展开 |
+| ChatUI 消息交互组件（`target: chat_message`） | 4.30.0 | `views/showcase_counter/` + `metadata.yaml` 的 `views` 声明；`/showcase chat-view` 创建，`@filter.ui_action` 回调 |
 
 凡是「缺失会明显影响使用」的（≥ 4.10 的那几项），对应字段的 `hint` 里也写了「需 WebUI ≥ x.y.z」，
 这样在旧 WebUI 上打开配置页时能直接看到原因。更新 WebUI 到与 core 同版本即可全部恢复
 （WebUI 更新入口，或从源码 `cd dashboard && pnpm build`）。
 
-## 三、WebUI Page（4.29 起官方叫 View）
+## 三、插件视图（View）
 
-插件自带的页面位于 `pages/showcase/index.html`，在 WebUI 的插件详情页里打开。页面完全由插件目录下的静态文件渲染，
-运行在受限 iframe 中，只能用 `window.AstrBotPluginView`（bridge；4.29 之前的名字 `window.AstrBotPluginPage`
-保留为别名，本页用的仍是后者）与外界通信：
+插件自带的独立页面位于 `views/showcase/index.html`，在 WebUI 的插件详情页里打开。页面完全由插件目录下的静态文件渲染，
+运行在受限 iframe 中，通过 `window.AstrBotPluginView` 与外界通信（4.29 之前的名字 `window.AstrBotPluginPage`
+保留为别名）：
 
 > **命名迁移（4.29.0，PR #10307）**：目录 `views/` 优先、`pages/` 仍兼容
-> （`astrbot/dashboard/services/plugin_page_service.py:29`）；bridge 新名 `AstrBotPluginView`，
-> 旧名是该对象的别名（`astrbot/dashboard/plugin_page_bridge.js:212/293`）；后端路由统一到
+> （`astrbot/dashboard/services/plugin_page_service.py:34`）；bridge 新名 `AstrBotPluginView`，
+> 旧名是该对象的别名（`astrbot/dashboard/plugin_page_bridge.js:291/468`）；后端路由统一到
 > `/plugins/{plugin_id}/views/...`，`/plugins/pages`、`/plugins/page` 标记为 deprecated 别名
-> （`astrbot/dashboard/api/plugins.py:885-901`）。本插件继续用 `pages/` 是为了兼容 4.27/4.28；
-> 只支持 4.29+ 的新插件建议直接叫 `views/`。
+> （`astrbot/dashboard/api/plugins.py:885-901`）。本插件已迁移到 `views/` 与新 bridge 名称；
+> `dev` 分支为了兼容更早版本仍使用 `pages/` 与旧名。
 
 | bridge 方法 | 说明 |
 | --- | --- |
@@ -224,9 +253,9 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
 | `t(key, fallback)` | 读取 `views.<页面名>.*` 文案（找不到再回退 `pages.<页面名>.*`），语言回退 `zh-CN` / `en-US` |
 | `apiGet(endpoint, params)` | 调用插件后端接口（`params` 会拼成查询串） |
 | `apiPost(endpoint, body)` | 同上，JSON 请求体 |
-| `upload` / `download` / `subscribeSSE` | 上传、下载、SSE 订阅（本页未使用，接口同样可用） |
+| `upload` / `download` / `subscribeSSE` | 上传、下载、SSE 订阅（本页已提供按钮演示） |
 
-后端接口在 `main.py` 中用 `context.register_web_api` 注册，路由必须带插件名前缀，前端调用时只写相对路径：
+后端接口在 `showcase/web_api.py` 中通过 `context.register_web_api` 注册，路由必须带插件名前缀，前端调用时只写相对路径：
 
 | 路由 | 方法 | 用途 |
 | --- | --- | --- |
@@ -234,6 +263,12 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
 | `/{plugin}/state` | GET | 插件运行状态、钩子计数、KV 内容 |
 | `/{plugin}/commands` | GET | 本插件注册的全部 handler |
 | `/{plugin}/kv` | POST | 写入一条 KV 记录并回读 |
+| `/{plugin}/upload` | POST | 上传文件并保存到插件数据目录 |
+| `/{plugin}/download` | GET | 下载插件 README 示例 |
+| `/{plugin}/stream` | GET | SSE 事件流（3 条示例事件） |
+
+插件页的按钮同时演示了 `bridge.upload()`、`bridge.download()` 与 `bridge.subscribeSSE()`，以及对应的后端
+`request.files()` / `PluginUploadFile`、`file_response()` 与 `stream_response()` 用法。
 
 页面样式通过 `:root` / `[data-theme="dark"]` 两组 CSS 变量跟随 Dashboard 深浅色，不需要额外判断。
 
@@ -252,20 +287,33 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
 ## 五、国际化
 
 ```
-.astrbot-plugin/i18n/zh-CN.json   # metadata.* / config.* / views.*（pages.* 是别名）
+.astrbot-plugin/i18n/zh-CN.json   # metadata.* / config.* / views.*
 .astrbot-plugin/i18n/en-US.json
 .astrbot-plugin/i18n/ja-JP.json
 ```
 
 - 插件信息：`metadata.display_name` / `metadata.desc` / `metadata.short_desc`
 - 配置项：`config.<字段路径>.description|hint|labels`（`object` 与 `template_list` 的 `items` 段要省略）
-- 页面：`views.showcase.title|description` 以及页面内任意自定义键；4.29 之前只认 `pages.showcase.*`
-  （`plugin_page_service.py:195-196` 先查 `views.`、再回退 `pages.`）。本插件用的仍是 `pages.`
-  —— 要迁到新名字，直接改 JSON 顶层键 + 页面里的取词前缀即可。
+- 视图：`views.showcase.title|description`、`views.showcase_counter.*` 以及页面内任意自定义键；
+  4.29 之前只认 `pages.<名字>.*`（`plugin_page_service.py:200-206` 先查 `views.`、再回退 `pages.`）。
+  本插件已使用 `views.*` 顶层键。
+- 聊天回复：`chat.*` 为聊天侧文案，由 `_t()` 读取对应 locale 的 JSON。
 
-需要注意：**AstrBot 目前只把 i18n 交给 WebUI 使用，没有提供聊天侧的取词 API**，也没有全局的聊天语言设置。
-插件若想在聊天里输出多语言文案，只能自己读取这些 JSON —— `/showcase i18n <locale>` 与 `main.py` 里的
-`_t()` 就是这种做法的最小示例。
+### 会话语言（`context.get_locale`，AstrBot >= 4.30.0）
+
+用户在 **平台与消息 → 基本 → 系统语言** 中设置 `platform_settings.locale`（默认 `zh-CN`，当前支持
+`zh-CN` / `en-US`），它与 WebUI 界面语言相互独立。插件通过：
+
+```python
+locale = await self.context.get_locale(event.unified_msg_origin)
+```
+
+读取当前会话实际生效的语言（包含配置文件路由、会话覆盖与当前消息的配置快照）。AstrBot Core 只提供语言查询，
+翻译资源和格式化逻辑由插件自行维护。本插件在 `_t()` 中读取 `.astrbot-plugin/i18n/<locale>.json`，并由
+`/showcase locale` 与 `/showcase i18n`（省略 locale 时）使用当前会话语言返回结果。
+
+兼容性：AstrBot 4.30.0 之前没有 `get_locale`，`showcase/compat.py` 会回退到 `zh-CN`；`/showcase version`
+会显示 `context.get_locale` 是否可用。
 
 ## 六、持久化
 
@@ -278,10 +326,10 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
 ## 七、已知边界
 
 - `metadata.yaml` 里的 `views:` 字段（4.29 前的名字 `pages:` 仍兼容）会被解析进 `StarMetadata.views`
-  （`astrbot/core/star/star_manager.py:556-558`），但 **Dashboard 实际按目录扫描**
-  `views/<名字>/index.html`（兼容 `pages/`，`plugin_page_service.py:29/465`），所以声明它不影响页面发现；
-  本插件没有声明。
-- `social_link` 是**市场侧字段**，AstrBot 本体（4.29.4）完全不解析它：`StarMetadata` 没有这个字段
+  （`astrbot/core/star/star_manager.py:774-787`）；**Dashboard 仍按目录扫描**
+  `views/<名字>/index.html`，并读取 `views` 声明获得 `target`、`actions` 等交互信息。
+  本插件声明了 `showcase`（`plugin_page`）与 `showcase_counter`（`chat_message`）两个视图。
+- `social_link` 是**市场侧字段**，AstrBot 本体完全不解析它：`StarMetadata` 没有这个字段
   （`astrbot/core/star/star.py:24-76`），插件详情接口也只序列化 `StarMetadata` 上有的字段
   （`astrbot/dashboard/services/plugin_service.py:634` 起的 `serialize_plugin_base`，里面没有
   `social_link` / `author_url` / `homepage`）。详情页那个「作者网站」读的是
@@ -298,7 +346,7 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
   `Some dashboard features may not work until matching assets are available.` 这类告警。
 - Schema 里的这几个键容易记错：`full_width` **插件配置页也支持**（插件配置页用的 `AstrBotConfig.vue`
   已经走共享的 `ConfigItemRenderer.vue`，见 `astrbot/dashboard/.../ConfigItemRenderer.vue:2`）；
-  `collapsed` 从**未发版的 4.30 线**起对插件配置页生效（4.29.4 及以前会被忽略）；
+  `collapsed` 自 **4.30.0** 起对插件配置页生效（4.29.4 及以前会被忽略）；
   `items_type` 仍然没有任何地方读取。
 - 插件自己声明的 `enabled`/`enabled_features` 是**插件逻辑**的开关，与 AstrBot 插件列表里的启用/停用无关；
   后者由 AstrBot 管理（`metadata.star_cls` 会被置空），此时指令组会静默不唤醒。
@@ -312,28 +360,64 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
   （`context.get_config()` 拿全局配置、`context.platform_manager` 是真实的管理器对象），
   但 `load_platform` / `reload` / `terminate_platform` 不在 `PlatformManagerProtocol` 的声明里
   （`astrbot/core/star/context.py:130`），属于内部实现，不要依赖。
-- **`register_agent` / 子 agent 要分版本看**：4.29.4 里 core 自己已经在用（`pipeline/process_stage/follow_up.py`、
-  `utils/active_event_registry.py` 及单测），不再是"只有定义没人用"；未发版的 4.30 线又加了公共模块
-  `astrbot.api.agents`（`AgentService` / `AgentRuntime` / turn 事件流）并把 `context.subagent_orchestrator`
-  换成了 `context.agent`（`core/star/context.py:187`）。本插件仍不演示它，因为 4.30 线没有 `astrbot_version`
-  能表达的版本号。
+- **子 agent 与 LLM 工具的插件接口在 4.30.0 发生重构**：4.29.x 及以前，`ContextWrapper`、`AstrAgentContext`
+  等类型需要从 `astrbot.core.agent.run_context`、`astrbot.core.astr_agent_context` 等内部模块导入，子 agent 由
+  `context.subagent_orchestrator` 管理；4.30.0 起，`astrbot.api.agents` 提供公共类型（`AgentRuntime`、`AgentSession`、
+  turn 事件流、`AgentPermissions` 等），`astrbot.api` 导出 `FunctionTool` / `ToolExecResult` / `ToolSet`，并新增
+  `context.agent`（`AgentService`）用于 `run_turn()` 编程式调用；`context.subagent_orchestrator` 与
+  `astrbot.core/astr_agent_tool_exec.py` 已移除，内置子 agent 改为配置档级的专用 Agent 管理。本插件优先使用公共
+  导入路径，旧版本自动回退到内部模块；`/showcase agent-run` 会先探测 `context.agent`，不可用时返回升级提示。
 - 其余**本版本不建议插件直接依赖**的内部管理器：`context.get_db()`、`context.kb_manager`（示例插件直接依赖
   会耦合内部实现，`get_db()` 还会把库表结构暴露给读者）；`sp.global_*` 是跨插件全局键，容易鼓励滥用；
   已废弃的 `@register` 装饰器、`load_config/put_config/update_config`、`context.register_task` 也不适合作为示例。
 - **`event.send_streaming` 的平台支持有限**（官方仅 Telegram 与 QQ 官方私聊，`use_fallback=True` 时
   aiocqhttp 可用），其他平台调用不会报错但也不会有流式效果。
+- **AstrBot 4.29.x 上的 ChatUI / 工作台视图目录会被旧版页面服务当作独立页面发现**：旧版不解析
+  `target: chat_message` / `chat_workbench_with_launcher`，因此 `views/showcase_counter/` 与
+  `views/showcase_workbench/` 可能出现在插件页面列表中；页面本身可打开，但交互/聊天控制会提示当前宿主
+  不支持，不影响其他功能。
 
 ## 八、进阶扩展点
 
 前面几节偏「声明式」的扩展点，这一节是几个需要自己管状态的：
 
-### 三种调用 LLM 的方式
+### 四种调用 LLM / Agent 的方式
 
 | 方式 | 入口 | 特点 |
 | --- | --- | --- |
 | `context.llm_generate` | `/showcase ask` | 直接调用指定 Provider，插件完全控制提示词与上下文 |
 | `event.request_llm` | `/showcase pipeline` | 交给 AstrBot 正常管线：带人设、工具、会话历史 |
 | `context.tool_loop_agent` | `/showcase agent` | 多步工具循环，模型自己决定调用哪些工具 |
+| `context.agent.run_turn` | `/showcase agent-run` | 向当前会话提交编程式输入，沿用会话的人格、历史、工具与 hooks（4.30.0+） |
+
+### AstrBot 4.30.0 重构：子 agent 与 LLM 工具（版本边界）
+
+AstrBot **4.30.0**（2026-12-02 发布）对子 agent 与 LLM 工具的插件接口进行了一次重构。下表按 4.30.0 前后对照：
+
+| 项目 | 4.30.0 之前（≤4.29.4） | 4.30.0 起 |
+| --- | --- | --- |
+| 公共导入 | `FunctionTool` / `ToolSet` 可从 `astrbot.api` 导入；`ToolExecResult`、`ContextWrapper`、`AstrAgentContext` 需从 `astrbot.core.agent.tool`、`astrbot.core.agent.run_context`、`astrbot.core.astr_agent_context` 等内部模块导入 | `astrbot.api` 统一导出 `FunctionTool` / `ToolExecResult` / `ToolSet`；`astrbot.api.agents` 提供 `AstrAgentContext`、`ContextWrapper` 以及 `AgentRuntime`、`AgentSession`、turn 事件等公共类型 |
+| 编程式 agent | 仅 `context.tool_loop_agent()`；没有向现有会话提交程序输入的公共入口 | 新增 `context.agent`（`AgentService`）：`run_turn()` 提交输入，`run.result()` / `run.events()` 读取结果与事件流，`run.follow_up()` / `run.steer()` / `run.cancel()` 控制后续输入与取消 |
+| 子 agent | `context.subagent_orchestrator`（`SubAgentOrchestrator`） | `context.subagent_orchestrator` 已移除；子 agent 改为配置档级的专用 Agent 管理，由主 agent 通过 `spawn_agent` / `list_agents` / `wait_agent` / `get_agent_result` / `send_message` / `cancel_agent` 调度 |
+| 内置 agent 执行 | 直接构造 runner；`register_agent` 装饰器曾用于定义子 agent | 内置 agent 通过 runtime session 执行，核心不再使用 `register_agent`；该装饰器仅保留兼容 |
+| 工具执行与后台任务 | 实现在 `astrbot/core/astr_agent_tool_exec.py`；`is_background_task` 与 `background_note` 生效 | 实现迁至 `astrbot/core/astr_agent_runtime/tool_executor.py`；`is_background_task`、`background_note`、权限校验及工具运行时启停（`activate_llm_tool_async` / `deactivate_llm_tool_async`）均保留 |
+| Agent 结果与事件 | `tool_loop_agent()` 返回 `LLMResponse`；`run_end_reason` 自 4.30.0 起可用 | `context.agent` 的 `run.events()` 提供 `text.delta`、`message.completed`、`output.ready`、`tool.started` 等类型化事件；`run.result()` 返回 `TurnResult`，`ContextWrapper` 保留 `run_end_reason` / `run_error` |
+
+**兼容性说明**：本插件的 `metadata.yaml` 下限为 `>=4.29.4`。在 4.30.0+ 上优先使用公共导入路径
+（`astrbot.api`、`astrbot.api.agents`），在更早版本上回退到 `showcase/hooks.py`、`showcase/tools.py` 中的内部模块导入；
+4.30.x 专属功能均在调用前做能力探测，缺失时返回升级提示。官方文档中列出的公共导入形式为：
+
+```python
+from astrbot.api import FunctionTool, ToolExecResult, ToolSet
+from astrbot.api.agents import AstrAgentContext, ContextWrapper
+```
+
+### 判断模型（`/showcase decision`，AstrBot >= 4.29.4）
+
+`/showcase decision <问题>` 调用 `await self.context.decision.yes_no(question=..., state=..., threshold=0.5)`，
+演示判断提供商的使用。判断提供商需先在 WebUI **模型提供商 → 判断** 中配置；未配置或调用失败时，命令返回错误
+并提示配置位置。`context.decision` 还提供 `choose()` 和多问题 `ask()`，返回 `DecisionChoiceAnswer` /
+`DecisionBooleanAnswer` 等类型化结果（从 `astrbot.api.provider` 导入相关类型与 `DecisionError`）。
 
 ### 子 agent 与 LLM 工具（`showcase/tools.py` + `/showcase agent`）
 
@@ -344,7 +428,103 @@ AstrBot 的实现约定：注册时 `handler_module_path` 取的是 `handler.__m
   真正的工作在后台跑，完成后带着结果重新唤醒主 agent；唤醒提示语用
   `event.set_extra("background_note", ...)` 自定义。
 - `/showcase tools on|off` 演示运行时启停工具（`activate/deactivate_llm_tool_async`），
-  这是本插件版本下限（4.27.3）的来源。
+  该 API 自 4.27.3 起提供；本分支下限为 `>=4.29.4`，4.30.0+ 优先使用公共导入并在旧版本回退。
+
+### 编程式 Agent（`/showcase agent-run`，AstrBot >= 4.30.0）
+
+`/showcase agent-run <任务>` 调用 `context.agent.run_turn()` 向当前会话提交一段 `PlainInput`：
+
+- 传入 `source_event=event`，使权限与来源事件一致；`metadata` 用于向 hooks 传递业务标记；
+- `run_turn()` 返回 `AgentRun`，等待 `run.result()` 后读取 `TurnResult.status`；
+- 默认 `send_to_user=True`，模型回复由 AstrBot 输出，插件无需重复发送 `result.text`；
+- 若需自行处理输出，可传 `send_to_user=False`，从 `run.events()` 的 `output.ready` 事件收集 `content`，
+  再用 `chain_from_content()` 转换后发送；
+- `run.events()` 提供类型化的 `text.delta`、`message.completed`、`output.ready`、`tool.started` 等事件，
+  `run.follow_up()` / `run.steer()` / `run.cancel()` 用于后续输入与取消。
+
+### 对话事件记录（`/showcase conversation`，AstrBot >= 4.30.0）
+
+`/showcase conversation` 在当前对话中写入一条插件自定义事件，并读回对话对象：
+
+```python
+event_id = await conversations.append_plugin_event(
+    "showcase.demo", {"umo": umo, "at": ...}, cid=cid
+)
+conversation = await conversations.get_conversation(umo, cid)
+```
+
+`append_plugin_event` 与 `append_message` 使用 4.30.0 起的对话事件日志接口：插件事件与对话一起保存，
+但不进入模型上下文；`append_message` 会以 `user` 角色追加模型可见消息。旧版本没有这些接口时，
+`/showcase conversation` 会返回升级提示。
+
+### ChatUI 交互卡片（`/showcase chat-view`，AstrBot >= 4.30.0）
+
+`/showcase chat-view` 通过 `event.view_result()` 创建一个名为 `showcase_counter` 的消息交互组件：
+
+- `metadata.yaml` 的 `views` 声明 `target: chat_message`、`version: 1` 与允许的 `actions`；
+- 页面文件位于 `views/showcase_counter/index.html` 与 `app.js`，前端使用
+  `bridge.view.subscribe()` 读取 `data`，通过 `bridge.view.action()` 提交操作；
+- 后端用 `@filter.ui_action("showcase:view:increment")` / `@filter.ui_action("showcase:view:reset")`
+  处理回调，`event.get_ui_interaction()` 返回 `action_id`、`data` 与当前 `view` 快照；
+- 更新卡片时调用 `event.view_result(data={"count": ...})`（省略 `name`）或 `event.view_result(name=..., text=...)`（创建新卡片）；
+- 不支持交互视图的平台会自动使用创建时传入的 `text` 作为文字回退。
+
+### ChatUI 工作台（`/showcase workbench`，AstrBot >= 4.30.0）
+
+`metadata.yaml` 中还声明了一个 `target: chat_workbench_with_launcher` 的视图 `showcase_workbench`：
+
+- `/showcase workbench` 通过 `event.view_result()` 在 ChatUI 工作台打开该页面；
+- 用户也可从工作台「＋」入口打开常驻页面，此时页面收到当前 `sessionId`；
+- 从工作台「＋」打开（没有 `context.view`）时，页面演示 `bridge.chat.fill()` 与
+  `bridge.chat.send()`；从消息/命令打开（有 `context.view`）时，通过 `bridge.view.subscribe()`
+  读取 `data`，聊天控制按钮被禁用；
+- 旧版本或非 ChatUI 宿主会回退为普通页面/文字，`/showcase workbench` 在缺少
+  `event.view_result` 时返回升级提示。
+
+### 插件间服务（`service_protocol.py` + `/showcase service`，AstrBot >= 4.30.4）
+
+本插件在 `service_protocol.py` 中声明 `@service_contract("showcase-echo")` 的 `ShowcaseEchoService` 契约，
+实现位于 `showcase/services.py`，`initialize()` 中调用 `context.service.provide(...)` 登记。命令
+`/showcase service <文本>` 通过 `context.service.require(plugin_id=..., service_id=...)` 获取句柄并调用 `echo()`。
+失败时抛出 `ServiceUnavailableError`，示例中会返回文字提示。
+
+`metadata.yaml` 的 `dependencies`（按 `author/name` 声明版本范围）需要依赖另一个提供方插件；本示例不声明外部依赖，
+以免影响加载，语法见官方指南「插件间服务调用」。
+
+### 插件热重载（`/showcase reload`，AstrBot >= 4.30.4）
+
+管理员可执行 `/showcase reload <插件名>`，通过 `await context.reload_star(name)` 重载指定插件并检查返回值
+`(ok, error)`。为避免中断当前指令，本示例拒绝重载自身。
+
+### 版本兼容与能力探测（`/showcase version`、`/showcase storage`）
+
+`/showcase version` 返回当前 AstrBot Core 版本，并逐项探测运行环境中的扩展点能力：
+
+- 4.30.5+ 使用 `astrbot.api.util.get_astrbot_version()`，更早版本回退到 `astrbot.__version__`；
+- 显示 `context.agent`、`context.service`、`context.storage`、`context.reload_star`、`context.decision`、
+  `context.conversations`、`conversations.append_plugin_event`、`context.get_locale`、
+  `event.view_result`、`filter.ui_action` 是否可用；
+- 如果能够访问到 `context._star_manager`，额外显示配置 Schema 文件名偏好（内部字段，用于辅助判断是否为
+  4.30.5 之后的 master 构建）。
+
+`/showcase storage` 仅在 `context.storage` 可用时写入并读取插件级 KV；AstrBot 4.30.5 正式版及更早版本会返回
+升级提示。兼容策略如下：
+
+| 功能 | 最低版本 | 低版本表现 |
+| --- | --- | --- |
+| 公共 agent / 工具导入 | 4.30.0 | 自动回退到 `astrbot.core.*` 内部模块导入 |
+| `context.agent.run_turn` | 4.30.0 | `/showcase agent-run` 返回升级提示 |
+| ChatUI 交互视图、`@filter.ui_action` | 4.30.0 | `/showcase chat-view` 返回升级提示；回调装饰器退化为空装饰器，不注册 |
+| `context.conversations` | 4.30.0 | 回退到 `context.conversation_manager` |
+| `conversations.append_plugin_event` / `append_message` | 4.30.0 | `/showcase conversation` 返回升级提示；`/showcase history` 仍可用 |
+| `context.get_locale` | 4.30.0 | 回退到 `zh-CN`；`/showcase locale` 与 `/showcase i18n` 仍可用，前者附加升级提示 |
+| `context.decision` | 4.29.4 | `/showcase decision` 返回升级提示（旧版本无该服务） |
+| ChatUI 工作台 `chat_workbench_with_launcher` | 4.30.0 | `/showcase workbench` 返回升级提示；旧版页面服务可能将其当普通视图发现 |
+| `context.service` 插件间服务 | 4.30.4 | `initialize()` 跳过服务发布；`/showcase service` 返回升级提示 |
+| `context.reload_star` | 4.30.4 | `/showcase reload` 返回升级提示 |
+| `get_astrbot_version()` | 4.30.5 | 回退到 `astrbot.__version__` |
+| `context.storage` | 4.30.5 之后的 master / 下一正式版本 | `/showcase storage` 返回升级提示；其余功能不受影响 |
+| `config.schema.json` 优先读取 | 4.30.5 之后的 master / 下一正式版本 | 插件仍保留 `_conf_schema.json`，配置页在两个版本上均可加载 |
 
 ### 多轮会话（`showcase/wizard.py` + `/showcase wizard`）
 
@@ -391,7 +571,7 @@ payload 的 key 对上；**handler 只在内存里**，`persistent=True` 的作�
 | `logo_path` | 相对**适配器类所在文件**的目录解析（`config_service.py:1043`），所以本模块放在插件根目录，写 `logo.png` 即可 |
 | `support_streaming_message` | 假平台不支持真流式，声明为 `False` |
 
-拿到实例后（`context.get_platform("showcase_fake")`，按 `meta().name` 查，见 `astrbot/core/star/context.py:824`）：
+拿到实例后（`context.get_platform("showcase_fake")`，按 `meta().name` 查，见 `astrbot/core/star/context.py:882`）：
 
 - `/showcase adapter status` —— 报告是否已注册、实例是否已创建，没创建时给出 WebUI 操作步骤；
 - `/showcase adapter inject <文本>` —— 造一条假的私聊消息丢进事件队列，让它走完整管线。
@@ -401,12 +581,55 @@ payload 的 key 对上；**handler 只在内存里**，`persistent=True` 的作�
 
 这个 API 本身很老（`register_platform_adapter` 自 **v3.4.0** 就有），但几个装饰器参数是后加的：
 `logo_path` 要 4.3.0、`support_proactive_message` 要 4.14.1、`config_metadata` 与 `i18n_resources`
-要 **4.16.0**（按各 tag 的发布日期逐个反查）。本插件的 `astrbot_version` 下限（`>=4.27.3`）已经覆盖，
+要 **4.16.0**（按各 tag 的发布日期逐个反查）。本插件的 `astrbot_version` 下限（`>=4.29.4`）已经覆盖，
 不需要为它调整。
 
-### 事件钩子不只是记日志
+### 交互按钮（`/showcase button`，AstrBot >= 4.29.4）
 
-`enabled_features` 勾选 `hooks` 后，大部分钩子只写日志（观察触发顺序用），但有两个按配置真的干活：
+`/showcase button` 发**两排**按钮：
+
+- 第一排：`default` / `primary` / `success` / `danger` 四种样式各一个，共用通配处理器 `@filter.button_action()`，
+  点哪个都会回显样式名与 `data`；
+- 第二排：一个**回调按钮**（`showcase:confirm`，120 秒有效期）+ 一个**链接按钮**（文档）。
+  点「确认」走 `@filter.button_action("showcase:confirm")`，回复里带上 `action_id` / `data` / 来源消息 ID。
+
+组件与约定：
+
+| 用法 | 说明 |
+| --- | --- |
+| `ActionRow(buttons=[...], action_timeout=120, fallback_text="...")` | 一排按钮；`action_timeout` 是**回调**按钮的有效期（秒，从首次发送开始计时，同一排共享），`fallback_text` 给不支持按钮的平台 |
+| `Button(id=..., label=..., action=Button.CallbackAction(data={...}), style=Button.Style.PRIMARY)` | 回调按钮；`data` 必须能 JSON 序列化，点击后从 `interaction.data` 读 |
+| `Button(action=Button.UrlAction(url="https://..."))` | 链接按钮：只跳转，不触发回调，也不受 `action_timeout` 限制 |
+| `@filter.button_action("插件:动作")` | 只匹配指定 ID；不写 ID 则匹配**所有**按钮回调（通配处理器要自己按 ID 前缀过滤，别误伤其他插件） |
+| `event.get_button_interaction()` | 取 `action_id` / `data` / `interaction_id` / `source_message_id` |
+
+样式与平台落地（`Button.Style` 共 4 种，映射各不相同）：
+
+| 平台 | default | primary | success | danger |
+| --- | --- | --- | --- | --- |
+| WebChat / Discord / KOOK / Satori | 灰 / secondary | 蓝 / primary | 绿 / success | 红 / danger |
+| QQ 官方机器人 | 灰 | 蓝 | 绿 | **灰（等同 default）** |
+| 飞书 / Slack | 默认 | primary | **primary** | danger |
+| 钉钉 | gray | blue | green | red |
+| 企业微信 / 企业微信 AI Bot | 各自编号映射，4 种都有 | | | |
+| Telegram / LINE | 不处理颜色 | | | |
+| Mattermost | 原样透传 4 种（URL 按钮显示为普通链接） | | | |
+
+注意事项：
+
+- 按钮点击是**独立事件**，既不会触发 `/showcase` 指令，也不走唤醒前缀判断；核心只会把事件派发给带 `ButtonActionFilter` 的处理器
+  （`astrbot/core/pipeline/waking_check/stage.py:212-217`），所以普通指令不会因为按钮点击被误触发。
+- 过期语义由核心处理：超时后的点击会提示“按钮已过期”，不会进插件；`action_timeout` 必须有限且大于 0，默认 `None` 表示不限时。
+- 各平台支持度不同：QQ 官方机器人 / Telegram / 飞书 / 钉钉 / Discord / Slack / LINE / KOOK / Satori / 企业微信 / WebChat 支持回调按钮；
+  OneBot v11、Misskey、微信公众号、微信个人号只会**文字回退**。完整表见 `docs/zh/dev/star/guides/send-message.md:96-100`。
+- QQ 官方机器人有硬限制（`qqofficial_message_event.py:1000` 起）：最多 5 行、每行最多 5 个按钮、按钮 ID 必须非空且唯一、
+  `data` 序列化后 ≤ 1024 字节；`Style.DANGER` 在 QQ 上映射成默认样式。用前要在 QQ 开放平台给机器人开通「按钮 / 内联键盘」权限。
+- 一个消息里的按钮 ID 必须唯一（QQ 会直接报错），所以“四种样式预览”用了四个不同 ID + 一个通配处理器，而不是同一个 ID 复用。
+- 按钮点击后仍保留在原消息中；如需更新按钮，需要发送一条新消息。
+
+### 会实际改变行为的事件钩子
+
+`enabled_features` 勾选 `hooks` 后，大部分钩子仅写入日志（用于观察触发顺序），但以下两个会按配置实际修改行为：
 
 - `on_llm_request`：设置 `inject_context` 后往每次请求追加一条**临时上下文**
   （`extra_user_content_parts` + `mark_as_temp()`）—— 不写入历史、不破坏 system prompt 的缓存前缀，
@@ -446,27 +669,44 @@ pytest                      # 纯逻辑测试必跑；集成测试视环境自�
 
 `/showcase memo set|get|del` 会把同名的会话级值与插件级值一起打印出来，方便直观对比。
 
-### 其它小 API
+### 其他常用 API
 
 `/showcase react`（`event.react`）、`/showcase typing`（`send_typing` / `stop_typing`）、
 `/showcase silent`（`should_call_llm(False)` 拦下后续 LLM 处理）、
 `/showcase-recall`（`@filter.platform_adapter_type(AIOCQHTTP)` + `event.bot.api.call_action`，平台原生调用）。
-这四条都做了「平台不支持时回一句提示」的兜底，不会因为适配器差异直接报错。
+这四条均包含「平台不支持时返回提示信息」的兜底处理，不会因适配器差异直接报错。
 
-## 九、4.29 / 4.30 线新增的扩展点（本插件暂未演示）
+## 九、4.29 与 4.30 新增扩展点及覆盖情况
 
-这些能力是 4.29.0~4.29.4 和**未发版的 4.30 线**（master）加进来的。本插件为了守住 `>=4.27.3` 的下限、
-也为了兼容已发布版本，暂时没有把它们写进示例，列在这里方便按需取用：
+下表汇总 AstrBot 4.29.0~4.30.5 新增的插件扩展点及本分支的演示情况。
 
-| 能力 | 引入版本 | 用法要点 |
+| 能力 | 引入版本 | 本分支情况 |
 | --- | --- | --- |
-| 交互按钮 | **4.29.4**（PR #9809） | `Comp.ActionRow(buttons=[Comp.Button(id=..., label=..., action=Comp.Button.CallbackAction(data={...}), style=Comp.Button.Style.PRIMARY)])`；用 `@filter.button_action("插件名:动作")` 收点击，`event.get_button_interaction()` 拿 `action_id`/`data`；`UrlAction` 只跳链接；有 `action_timeout` 过期语义，各平台有不支持按钮时的降级。见 `docs/zh/dev/star/guides/send-message.md:90-147`。**用了它，`astrbot_version` 必须抬到 `>=4.29.4`** |
-| `subtitles` | 4.29.1 | 下拉选项副标题，按索引与 `options` 对应，只影响展示 |
-| `_special: umo` / `_special: sender_id` | 4.29.4 | 配置项直接弹「选会话来源」/「选用户」；`umo` 配 `string` 存单个 UMO、配 `list` 存多个；`sender_id` 配 `list` 存用户 ID |
-| 编程式 agent | **未发版（4.30 线）** | `context.agent`（`AgentService`）+ 公共类型模块 `astrbot.api.agents`（`AgentRuntime`、`AgentSession`、turn 事件流、`AgentPermissions`）；同时 `context.subagent_orchestrator` 已被移除 |
-| 会话 API 改名 | **未发版（4.30 线）** | `context.conversations` 是首选名，`context.conversation_manager` 保留为兼容别名（`core/star/context.py:171-173`） |
-| 折叠分组 | **未发版（4.30 线）** | 插件配置页的 `object` 分组支持 `collapsed: true` 默认收起（PR #11067） |
-| agent 结束原因 | **未发版（4.30 线）** | `ContextWrapper.run_end_reason` 取 `completed` / `error` / `cancelled` / `max_steps`，`run_error` 是错误描述（`core/agent/run_context.py:20-24`），比只看 `on_agent_done` 有无异常更准 |
+| 交互按钮 | **4.29.4**（PR #9809） | **已演示**：`/showcase button`，见第八节 |
+| `subtitles` | 4.29.1 | **已演示**：`log_level` 的四个选项各带一句副标题，只影响展示 |
+| `_special: umo` / `_special: sender_id` | 4.29.4 | **已演示**：`demo_umo`（`string`，存单个 UMO）与 `demo_sender`（`list`，存用户 ID），值只回显 |
+| 判断模型 `context.decision` | 4.29.4 | **已演示**：`/showcase decision` 调用 `context.decision.yes_no()`；需配置判断提供商 |
+| 编程式 agent | **4.30.0** | **已演示**：`/showcase agent-run` 调用 `context.agent.run_turn()`；`context.agent`（`AgentService`）与公共类型模块 `astrbot.api.agents` 见第八节 |
+| 公共 agent / 工具导入 | **4.30.0** | **已迁移**：`astrbot.api` 导出 `FunctionTool` / `ToolExecResult` / `ToolSet`；`astrbot.api.agents` 导出 `AstrAgentContext`、`ContextWrapper` 及运行时类型 |
+| 消息交互组件（ChatUI 卡片） | **4.30.0** | **已演示**：`/showcase chat-view`、`views/showcase_counter/`、`metadata.yaml` 的 `views`（`target: chat_message`）、`event.view_result()` 与 `@filter.ui_action` |
+| 会话 API 改名 | **4.30.0** | **已使用**：`/showcase history` 使用 `context.conversations`；`context.conversation_manager` 仍为兼容别名 |
+| 对话事件日志 | **4.30.0** | **已演示**：`/showcase conversation` 使用 `context.conversations.append_plugin_event()` 与 `get_conversation()` |
+| ChatUI 工作台视图 | **4.30.0** | **已演示**：`metadata.yaml` 的 `showcase_workbench`（`chat_workbench_with_launcher`）与 `/showcase workbench`；页面演示 `bridge.chat.fill` / `send` |
+| 系统语言查询 | **4.30.0** | **已演示**：`/showcase locale` 与 `/showcase i18n`（默认）通过 `context.get_locale()` 按会话系统语言返回文案；旧版本回退 `zh-CN` |
+| 折叠分组 | **4.30.0** | **已演示**：`advanced` 分组带 `collapsed: true`（PR #11067） |
+| agent 结束原因 | **4.30.0** | `ContextWrapper.run_end_reason` 取 `completed` / `error` / `cancelled` / `max_steps`，`run_error` 是错误描述（`core/agent/run_context.py:20-24`）；本示例未单独输出 |
+| 插件市场分类字段 | **4.30.0** | **已声明**：`metadata.yaml` 的 `category: utility`（市场侧） |
+| 类型化插件服务 | **4.30.4** | **已演示**：`context.service.provide()` / `require()` + `service_protocol.py`；`attach()` / `requires_services` 见官方指南「插件间服务调用」 |
+| 插件依赖版本约束 | **4.30.4** | **未声明**：需要另一个提供方插件；`metadata.yaml` 中保留了 `dependencies` 语法注释 |
+| 插件热重载 | **4.30.4** | **已演示**：管理员命令 `/showcase reload <插件名>` 调用 `context.reload_star()` |
+| 运行版本查询 | **4.30.5** | **已演示**：`/showcase version` 在 4.30.5+ 调用 `get_astrbot_version()`，旧版本回退到 `astrbot.__version__` 并显示能力探测结果 |
+
+以下能力位于 `master`、晚于 **4.30.5**，尚未发版，暂无法通过 `astrbot_version` 约束：
+
+| 能力 | 状态 | 说明 |
+| --- | --- | --- |
+| 插件级 KV 存储 | 未发版 | `context.storage`（`PluginStorage`），绑定当前插件的 KV 句柄；`/showcase storage` 已按能力探测演示，4.30.5 正式版不可用，当前 master 可用 |
+| 配置 Schema 文件名 | 未发版 | 优先读取 `config.schema.json`，`_conf_schema.json` 仍兼容；本插件保留 `_conf_schema.json`，`/showcase version` 可探测管理器偏好（内部字段） |
 
 ## 鸣谢
 

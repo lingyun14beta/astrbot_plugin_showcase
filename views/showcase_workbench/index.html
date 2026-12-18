@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Showcase Workbench</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 14px;
+        color: var(--astrbot-color-text);
+        background: transparent;
+        font-family: sans-serif;
+      }
+      .card {
+        padding: 16px;
+        border: 1px solid var(--astrbot-color-border);
+        border-radius: 10px;
+        background: var(--astrbot-color-surface);
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 20px;
+      }
+      .muted {
+        color: var(--astrbot-color-text-secondary);
+        font-size: 13px;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 14px 0 8px;
+      }
+      button {
+        padding: 6px 12px;
+        color: var(--astrbot-color-on-primary);
+        background: var(--astrbot-color-primary);
+        border: 1px solid var(--astrbot-color-border);
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      button.secondary {
+        color: var(--astrbot-color-text);
+        background: var(--astrbot-color-secondary);
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      code {
+        font-size: 12px;
+      }
+      .error {
+        min-height: 18px;
+        margin: 4px 0 0;
+        color: var(--astrbot-color-error);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1 id="heading">Showcase 工作台</h1>
+      <p id="description" class="muted"></p>
+      <p class="muted"><span id="session-label">当前会话</span>：<code id="session">-</code></p>
+      <div class="actions">
+        <button id="fill" type="button">填入聊天框</button>
+        <button id="send" type="button" class="secondary">发送测试消息</button>
+      </div>
+      <p id="note" class="muted"></p>
+      <p id="error" class="error" role="alert"></p>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

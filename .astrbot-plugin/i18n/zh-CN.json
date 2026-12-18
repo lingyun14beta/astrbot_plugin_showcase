@@ -21,6 +21,12 @@
         "信息",
         "警告",
         "错误"
+      ],
+      "subtitles": [
+        "输出全部调试日志，排查用",
+        "默认级别",
+        "只记录警告与错误",
+        "只记录错误"
       ]
     },
     "cooldown_seconds": {
@@ -33,7 +39,7 @@
     },
     "enabled_features": {
       "description": "参与演示的扩展点",
-      "hint": "逐项控制：hooks=14 个事件钩子写日志；message=消息规则监听；llm_tool=LLM 工具写日志；web_api=插件页后端接口；storage=KV 落盘；agent=类式 LLM 工具与工具循环；push=主动推送后台任务。未勾选的项直接跳过。",
+      "hint": "逐项控制：hooks=14 个事件钩子写日志；message=消息规则监听；llm_tool=LLM 工具写日志；web_api=插件页后端接口；storage=KV 落盘；agent=类式 LLM 工具、工具循环与编程式 agent；push=主动推送后台任务。未勾选的项直接跳过。",
       "labels": [
         "事件钩子",
         "LLM 工具",
@@ -92,7 +98,8 @@
       "debug_dump": {
         "description": "内部调试转储",
         "hint": "演示 invisible 字段：不在 WebUI 显示，但配置文件里仍然保留；打开后 /showcase config 会多打印一行。"
-      }
+      },
+      "hint": "演示 collapsed：AstrBot 4.30.0+ 起这个分组默认收起；4.29.4 及以前会忽略该键、正常展开。"
     },
     "rules": {
       "description": "消息规则",
@@ -150,14 +157,29 @@
     "inject_context": {
       "description": "注入临时上下文",
       "hint": "开启后 on_llm_request 会往每次请求追加一条临时上下文（时间/会话/平台），演示 extra_user_content_parts + mark_as_temp（不写入历史、不破坏缓存）。"
+    },
+    "demo_umo": {
+      "description": "演示：选择会话来源",
+      "hint": "演示 _special: umo —— 4.29.4 起配置页会弹出「选择会话来源」，保存完整 UMO 字符串。本插件只回显、不发送；需 WebUI ≥ 4.29.4，否则退化成文本框。"
+    },
+    "demo_sender": {
+      "description": "演示：选择用户",
+      "hint": "演示 _special: sender_id —— 4.29.4 起配置页会弹出「选择用户」，保存用户 ID 列表。本插件只回显；需 WebUI ≥ 4.29.4，否则退化成普通列表编辑。"
     }
   },
-  "pages": {
+  "chat": {
+    "locale_demo": {
+      "heading": "系统语言演示",
+      "response": "当前会话的系统语言为 {locale}，这条回复来自插件的简体中文文案。",
+      "manual_hint": "不带参数执行 /showcase i18n 会使用当前会话语言；也可以传入 zh-CN、en-US 或 ja-JP 手动查看。"
+    }
+  },
+  "views": {
     "showcase": {
       "title": "能力展示",
       "description": "演示插件 Page：iframe 隔离、bridge 通信、i18n 与主题跟随。",
       "heading": "AstrBot 插件能力展示",
-      "subtitle": "这个页面完全由插件目录下的静态文件渲染，通过 window.AstrBotPluginPage 与插件后端通信。",
+      "subtitle": "这个页面完全由插件目录下的静态文件渲染，通过 window.AstrBotPluginView 与插件后端通信。",
       "context_section": "运行上下文",
       "plugin_name": "插件名",
       "display_name": "展示名",
@@ -171,10 +193,37 @@
       "load_commands": "读取注册的指令 (apiGet)",
       "write_kv": "写入一次 KV 记录 (apiPost)",
       "ping": "Ping 后端 (apiGet)",
+      "upload": "上传文件 (bridge.upload)",
+      "download": "下载示例文件 (bridge.download)",
+      "sse": "订阅 SSE 示例 (subscribeSSE)",
+      "select_file": "请先选择要上传的文件。",
       "loading": "请求中…",
       "empty": "点击上面的按钮发起一次 bridge 调用。",
       "output": "返回结果",
-      "bridge_note": "bridge 还提供 upload / download / subscribeSSE，详见插件 README。"
+      "bridge_note": "bridge 的 upload / download / subscribeSSE 也已在本页接入示例接口。"
+    },
+    "showcase_counter": {
+      "title": "交互卡片",
+      "description": "演示 ChatUI 消息交互组件与 @filter.ui_action 回调。",
+      "label": "当前计数",
+      "increment": "增加 1",
+      "reset": "重置",
+      "unavailable": "当前宿主不支持视图交互。",
+      "failed": "操作失败，请重试。"
+    },
+    "showcase_workbench": {
+      "title": "Showcase 工作台",
+      "description": "演示 ChatUI 工作台常驻页面、bridge.chat.fill / send 与会话 sessionId。",
+      "heading": "Showcase 工作台",
+      "session_label": "当前会话",
+      "no_session": "未打开会话",
+      "fill_button": "填入聊天框",
+      "send_button": "发送测试消息",
+      "fill_text": "Showcase 工作台测试：请忽略这条填入。",
+      "send_text": "请回复：Showcase 工作台测试成功。",
+      "note": "从工作台「＋」打开本页以使用 bridge.chat.fill / send。",
+      "view_mode_note": "该页面由消息或命令打开，仅展示数据；从工作台「＋」打开可使用聊天控制。",
+      "failed": "操作失败，请重试。"
     }
   }
 }
